@@ -65,7 +65,7 @@ export function WithdrawDashboard({
   // Incomes that are claimed first: they land in your working balance (or rank balance), then get withdrawn
   const claimItems: Item[] = [
     { id: "direct", icon: Profile2User, name: "Direct Income", amount: user ? toUsd(user.pendingDirectBonusAvailable) : 0, note: "Goes to your working balance", label: "Claiming Direct Income...", call: { fn: "accrueUserROI", args: account ? [account] : [] } },
-    { id: "referral", icon: Share, name: "Referral Income", amount: user ? toUsd(user.levelIncomeHarvestable) : 0, note: "Goes to your working balance", label: "Claiming Level Income...", call: { fn: "harvestLevelIncome" } },
+    { id: "referral", icon: Share, name: "Level Income", amount: user ? toUsd(user.levelIncomeHarvestable) : 0, note: "Goes to your working balance", label: "Claiming Level Income...", call: { fn: "harvestLevelIncome" } },
     { id: "pool", icon: SecuritySafe, name: "Reward Pool", amount: toUsd(poolWins.reduce((s, w) => s + w.amount, 0n)), note: "Goes to your working balance", label: "Claiming Reward Pool...", call: { fn: "claimRewardPool" } },
   ];
 
@@ -176,7 +176,7 @@ export function WithdrawDashboard({
               are claimed first and land in your working balance, and you withdraw them after that.
             </p>
             <SheetBlock title="Claim first">
-              <p>Direct Income, Referral Income and Reward Pool. Rank Income on the Claim tab unlocks your weekly rank salary and pays it out in one go, so you sign two transactions.</p>
+              <p>Direct Income, Level Income and Reward Pool. Rank Income on the Claim tab unlocks your weekly rank salary and pays it out in one go, so you sign two transactions.</p>
             </SheetBlock>
             <SheetBlock title="Withdraw">
               <dl>

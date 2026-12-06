@@ -21,7 +21,7 @@ import { InfoSheet, SheetBlock } from "./info-sheet";
 import { LiveStreamTicker, useLiveIncomeStreams } from "./incomes-dashboard";
 
 /**
- * Package ROI, Booster and Rank Income: total earned to date, withdrawn or not.
+ * Package ROI, Booster, Level and Rank Income: total earned to date, withdrawn or not.
  * Display only; claiming happens on the Withdraw page.
  */
 export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market?: PlatformMarket }) {
@@ -40,6 +40,7 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
     boosterPerSecUsd,
     liveRank,
     rankPerSecUsd,
+    levelPerSecUsd,
     roiSchedule,
   } = useLiveIncomeStreams(user, lhrTier);
   const boosterTier = user?.boosterTier ?? 0;
@@ -61,6 +62,8 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
       );
   const boosterEarned = user ? toUsd(user.boosterIncomeWithdrawn) + liveBooster : 0;
   const rankEarned = user ? toUsd(user.rankIncomeWithdrawn) + liveRank : 0;
+  // Level income lands in the working balance; lifetime = already credited + what a harvest would add now
+  const levelEarned = user ? toUsd(user.levelIncomeEarned) : 0;
 
   return (
     <div className="flex flex-col gap-4">
@@ -171,7 +174,35 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
             </div>
           </section>
 
-        {/* 3. Rank Career Salary */}
+        {/* 3. Level Income */}
+          <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
+            <div className="flex flex-col gap-6">
+              <CardHeader
+                stacked
+                title="Level Income"
+                right={
+                  <InfoSheet title="Level Income">
+                    <p>
+                      Income from your team on a fixed 15% per 30 days basis of each downline package: Level 1 10%,
+                      Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. It is credited to your working balance
+                      whenever your downlines&apos; ROI is accrued, stops when a package caps out, and pauses while the
+                      liquidity tier is Rescue.
+                    </p>
+                    <SheetBlock title="Your team">
+                      <dl>
+                        <Row label="Active direct sponsors" value={`${user?.activeDirectCount ?? 0}`} />
+                        <Row label="Total team volume" value={user ? usd(user.totalTeamBusiness) : "$0"} accent />
+                        <Row label="Ready to collect" value={user ? usd(user.levelIncomeHarvestable) : "$0"} />
+                      </dl>
+                    </SheetBlock>
+                  </InfoSheet>
+                }
+              />
+              <LiveStreamTicker value={levelEarned} ratePerSec={levelPerSecUsd} label="Level" hideRate />
+            </div>
+          </section>
+
+        {/* 4. Rank Career Salary */}
           <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
             <div className="flex flex-col gap-6">
               <CardHeader

@@ -21,7 +21,7 @@ export interface IncomeSubTabItem {
 
 const SUB_TABS: IncomeSubTabItem[] = [
   { id: "all", label: "All Streams", icon: Wallet3 },
-  { id: "level", label: "Referral Income", icon: Hierarchy },
+  { id: "level", label: "Level Income", icon: Hierarchy },
   { id: "direct", label: "Direct Income", icon: Share },
   { id: "rewardPool", label: "Reward Pool", icon: SecuritySafe },
 ];

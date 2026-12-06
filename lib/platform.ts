@@ -323,7 +323,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
           .then((d) => [...d])
           .catch(() => [] as Address[]),
         loadRewardPoolWins(acct),
-        // Referral (level) income has no stored balance: preview what a harvest would credit
+        // Level income has no stored balance: preview what a harvest would credit
         publicClient
           .simulateContract({ account: acct, address: pAddr, abi: harvestPreviewAbi, functionName: "harvestLevelIncome" })
           .then(({ result }) => result[1])

@@ -130,7 +130,7 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
   const settledBooster = toUsd(user?.boosterIncomePending ?? 0n) + boosterSettled;
 
   // 3. Level income has no predictable stream: show what harvestLevelIncome would credit right now
-  // (same figure as Referral Income on the withdraw page), not the whole working balance.
+  // (same figure as Level Income on the withdraw page), not the whole working balance.
   const levelPerSecUsd = 0;
   const liveLevel = toUsd(user?.levelIncomeHarvestable ?? 0n);
 
@@ -333,9 +333,9 @@ export function IncomesDashboard({
             <div className="flex flex-col gap-6">
               <CardHeader
                 stacked
-                title="Referral Income"
+                title="Level Income"
                 right={
-                  <InfoSheet title="Referral Income">
+                  <InfoSheet title="Level Income">
                     <p>
                       Level income from your team on a fixed 15% per 30 days basis of each downline package: Level 1
                       10%, Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. It is credited to your working balance
