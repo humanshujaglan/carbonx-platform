@@ -32,6 +32,7 @@ import { UnlockScheduleCard } from "./unlock-schedule-card";
 import { CappingCard } from "./capping-card";
 import { RankBusinessCard } from "./rank-business-card";
 import { RoiCycleChart } from "./roi-cycle-chart";
+import { LoyaltyBonusCard } from "./loyalty-bonus-card";
 import { TeamPage } from "./team-page";
 import { StructureView } from "./structure-view";
 import { BottomNavbar } from "./bottom-navbar";
@@ -233,6 +234,8 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
 
           <RoiCycleChart lhrTier={market?.lhrTier ?? 0} user={user ?? undefined} />
 
+          <LoyaltyBonusCard user={user ?? undefined} lhrTier={market?.lhrTier ?? 0} />
+
           <LockMixCard user={user ?? undefined} onNavigateTab={setActiveTab} />
 
           <UnlockScheduleCard user={user ?? undefined} onNavigateTab={setActiveTab} />
@@ -240,16 +243,6 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
           <BoosterTiersCard user={user ?? undefined} lhrTier={market.lhrTier} />
 
           <RankBusinessCard user={user ?? undefined} onNavigateTab={setActiveTab} />
-
-          {/* Home Page: All Income Streams with Live Streaming ROI, Booster & Level Yield */}
-          <IncomesDashboard
-            user={user}
-            addresses={addresses}
-            market={market}
-            onDone={refresh}
-            isHome={true}
-            onNavigateTab={setActiveTab}
-          />
 
           <CappingCard user={user ?? undefined} lhrTier={market.lhrTier} />
 

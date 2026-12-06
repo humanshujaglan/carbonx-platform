@@ -21,7 +21,8 @@ import { InfoSheet, SheetBlock } from "./info-sheet";
 import { LiveStreamTicker, useLiveIncomeStreams } from "./incomes-dashboard";
 
 /**
- * Package ROI, Booster, Level and Rank Income: total earned to date, withdrawn or not.
+ * Every income on one grid: Package ROI, Booster, Level, Rank, Direct and the Neon reward pool,
+ * each as the total earned to date, withdrawn or not.
  * Display only; claiming happens on the Withdraw page.
  */
 export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market?: PlatformMarket }) {
@@ -269,6 +270,58 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                 }
               />
               <LiveStreamTicker value={rankEarned} ratePerSec={rankPerSecUsd} label="Rank" hideRate />
+            </div>
+          </section>
+
+        {/* 5. Direct Income */}
+          <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
+            <div className="flex flex-col gap-6">
+              <CardHeader
+                stacked
+                title="Direct Income"
+                right={
+                  <InfoSheet title="Direct Income">
+                    <p>
+                      5% of the first package of each member you sponsor directly. Each bonus waits 24 hours, then
+                      moves into your working balance. The figure is your total to date.
+                    </p>
+                    <SheetBlock title="Your directs">
+                      <dl>
+                        <Row label="Direct sponsors" value={`${user?.activeDirectCount ?? 0}`} />
+                        <Row label="Direct business" value={user ? usd(user.totalDirectBusiness) : "$0.00"} accent />
+                        <Row label="Ready to collect" value={user ? usd(user.pendingDirectBonusAvailable) : "$0.00"} />
+                      </dl>
+                    </SheetBlock>
+                  </InfoSheet>
+                }
+              />
+              <div className="text-base font-normal text-white">{user ? usd(user.directIncomeEarned) : "$0.00"}</div>
+            </div>
+          </section>
+
+        {/* 6. Neon Reward Pool */}
+          <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
+            <div className="flex flex-col gap-6">
+              <CardHeader
+                stacked
+                title="Reward Pool"
+                right={
+                  <InfoSheet title="Reward Pool">
+                    <p>
+                      2.5% of every withdrawal goes to the Neon pool. Each time it reaches $5,000 it pays the top 50
+                      members by direct business (what their directs invested since their last win), split in
+                      proportion to that business.
+                    </p>
+                    <SheetBlock title="Neon pool">
+                      <dl>
+                        <Row label="Pool now" value={`${usd(market?.rewardPools.neon ?? 0n)} / $5,000.00`} accent />
+                        <Row label="Your wins to collect" value={usd((user?.rewardPoolWins ?? []).reduce((s, w) => s + w.amount, 0n))} />
+                      </dl>
+                    </SheetBlock>
+                  </InfoSheet>
+                }
+              />
+              <div className="text-base font-normal text-white">{user ? usd(user.rewardPoolEarned) : "$0.00"}</div>
             </div>
           </section>
 

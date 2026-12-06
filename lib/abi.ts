@@ -27,6 +27,8 @@ export const platformAbi = parseAbi([
   "function sendRankIncomeToReinvest()",
   "function reinvest() returns (uint256 posId, uint256 amountUSDT)",
   "function reinvestBalance(address user) view returns (uint256)",
+  // 90-day ROI loyalty bonus: start of the current no-withdrawal period
+  "function getRoiBonusAnchorTime(address user) view returns (uint256)",
   "function MIN_DEPOSIT() view returns (uint256)",
 
   // View methods from PlatformContract and PlatformView delegate

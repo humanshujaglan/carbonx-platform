@@ -114,6 +114,8 @@ export type PlatformUser = {
   rankIncomeWithdrawn: bigint;
   /** Income already sent to the reinvest balance, waiting for `reinvest()` (one reinvest package for all of it). */
   reinvestBalance: bigint;
+  /** Start of the current 90-day loyalty period (unix seconds); reset by ROI withdrawals and ROI sent to reinvest. */
+  roiBonusAnchorTime: number;
   /** What `harvestLevelIncome` would credit to the working balance right now (previewed with eth_call). */
   levelIncomeHarvestable: bigint;
   /** Lifetime level income: what is already settled into the working balance plus what a harvest would add now. */
@@ -240,7 +242,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
   async function loadUser(acct: Address): Promise<PlatformUser | undefined> {
     try {
       const isTopId = topIdAddr !== ZERO && acct.toLowerCase() === topIdAddr.toLowerCase();
-      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance] =
+      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance, roiBonusAnchor] =
         await Promise.all([
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUser", args: [acct] }),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n),
@@ -258,6 +260,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
           publicClient.readContract({ address: viewAddress, abi: platformAbi, functionName: "getUserActiveDirectBusiness", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "rankIncomeWithdrawn", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "reinvestBalance", args: [acct] }).catch(() => 0n),
+          publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getRoiBonusAnchorTime", args: [acct] }).catch(() => 0n),
         ]);
 
       const isRegistered = u.registrationTime > 0n;
@@ -369,6 +372,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         rankIncomePending: rankIncome,
         rankIncomeWithdrawn: rankWithdrawn,
         reinvestBalance,
+        roiBonusAnchorTime: Number(roiBonusAnchor),
         levelIncomeHarvestable,
         levelIncomeEarned: levelIncomeSettled + levelIncomeHarvestable,
         rewardPoolWins: poolWins.filter((w) => !w.claimed),

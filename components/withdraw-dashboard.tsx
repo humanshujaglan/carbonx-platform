@@ -2,19 +2,26 @@
 
 import { useState } from "react";
 import { formatUnits, parseUnits } from "viem";
-import { CardReceive, Flash, Profile2User, SecuritySafe, Share, TrendUp, Wallet3 } from "iconsax-react";
+import { CardReceive, Flash, Profile2User, Refresh2, SecuritySafe, Share, TrendUp, Wallet3 } from "iconsax-react";
 import { platformAbi } from "@/lib/abi";
 import { formatWorkingCapHeadroom, usd, money } from "@/lib/format";
 import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
 import { MIN_WITHDRAWAL_USD, VESTING_OPTIONS } from "@/lib/roi";
 import { useLiveIncomeStreams } from "./incomes-dashboard";
-import { InfoSheet, SheetBlock } from "./info-sheet";
+import { BottomSheet, InfoSheet, SheetBlock } from "./info-sheet";
 import { Notice, Row, Spinner, useTx } from "./ui";
 import { VestingStreams } from "./vesting-streams";
-import { ReinvestPanel } from "./reinvest-panel";
 import { useWallet } from "./wallet";
 
-type Mode = "claim" | "withdraw" | "reinvest";
+type Mode = "claim" | "withdraw";
+
+/** Payout incomes that can be sent to the reinvest balance instead of being paid out (no fee). */
+const REINVEST_FN = {
+  roi: "sendRoiToReinvest",
+  booster: "sendBoosterToReinvest",
+  rankpay: "sendRankIncomeToReinvest",
+} as const;
+const MIN_REINVEST_USD = 10;
 
 type Item = {
   id: string;
@@ -55,6 +62,8 @@ export function WithdrawDashboard({
   const { liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
 
   const [mode, setMode] = useState<Mode>("claim");
+  // Payout income whose Claim button was pressed: the sheet asks Claim (paid out) or Reinvest
+  const [choice, setChoice] = useState<Item>();
   const [amountStr, setAmountStr] = useState("");
   const [vestingOption, setVestingOption] = useState(0);
 
@@ -89,6 +98,9 @@ export function WithdrawDashboard({
   const below = item.min !== undefined && typed < item.min;
   const above = typed > total + 1e-9;
   const nothing = item.amount !== undefined && total === 0;
+  const reinvestBalance = user ? toUsd(user.reinvestBalance) : 0;
+  // Reinvesting has no minimum, only a positive amount within the balance
+  const reinvestHint = !user ? null : above ? "More than your balance" : nothing || typed <= 0 ? "Nothing to reinvest yet" : null;
   const hint = !user
     ? null
     : below
@@ -121,6 +133,48 @@ export function WithdrawDashboard({
     const amt = amountStr && Number(amountStr) > 0 ? parseUnits(amountStr, 18) : user.workingIncomePending;
     await send(item.label, "withdrawWorkingIncome", [amt, vestingOption], "Withdrawal confirmed on-chain.");
     setAmountStr("");
+  }
+
+  // Send a payout income to the reinvest balance instead of paying it out (no fee)
+  async function reinvestIncome(i: Item) {
+    if (!user || !addresses || !account) return;
+    const fn = REINVEST_FN[i.id as keyof typeof REINVEST_FN];
+    if (!fn) return;
+    await tx.run(
+      `Reinvesting ${i.name}...`,
+      async () => {
+        let hash: Awaited<ReturnType<typeof write>> | undefined;
+        // Rank salary unlocks weekly: claim the unlocked weeks into the rank balance first, then send it
+        if (i.id === "rankpay" && user.rankSalary.totalClaimable > 0n) {
+          hash = await write({ address: addresses.platform, abi: platformAbi, functionName: "claimWeeklySalaryBonus", args: [] });
+        }
+        hash = await write({ address: addresses.platform, abi: platformAbi, functionName: fn, args: [] });
+        return hash;
+      },
+      () => <span>{i.name} added to your reinvest balance.</span>
+    );
+  }
+
+  // Working balance (typed amount, or all of it) to the reinvest balance
+  async function reinvestWorking() {
+    if (!user || !addresses || !account || reinvestHint) return;
+    const amt = amountStr && Number(amountStr) > 0 ? parseUnits(amountStr, 18) : user.workingIncomePending;
+    await tx.run(
+      "Reinvesting working income...",
+      async () => write({ address: addresses.platform, abi: platformAbi, functionName: "sendWorkingIncomeToReinvest", args: [amt] }),
+      () => <span>Working income added to your reinvest balance.</span>
+    );
+    setAmountStr("");
+  }
+
+  // Invest the whole reinvest balance as one reinvest package
+  async function reinvestNow() {
+    if (!user || !addresses || !account || reinvestBalance < MIN_REINVEST_USD) return;
+    await tx.run(
+      "Reinvesting...",
+      async () => write({ address: addresses.platform, abi: platformAbi, functionName: "reinvest", args: [] }),
+      () => <span>Reinvested. Your new reinvest package is under Invest.</span>
+    );
   }
 
   async function claimStream(id: bigint) {
@@ -175,6 +229,13 @@ export function WithdrawDashboard({
               Some incomes are paid straight out when you withdraw them: Daily ROI, Booster and Rank Income. Others
               are claimed first and land in your working balance, and you withdraw them after that.
             </p>
+            <SheetBlock title="Reinvest instead">
+              <p>
+                Claim on Daily ROI, Booster or Rank Income asks whether to pay it out or reinvest it, and the working
+                balance has a Reinvest button next to Withdraw. Reinvesting has no fee: the amount goes to your reinvest
+                balance at the top of this page, and Reinvest there turns the whole balance into one package (min $10).
+              </p>
+            </SheetBlock>
             <SheetBlock title="Claim first">
               <p>Direct Income, Level Income and Reward Pool. Rank Income on the Claim tab unlocks your weekly rank salary and pays it out in one go, so you sign two transactions.</p>
             </SheetBlock>
@@ -213,11 +274,11 @@ export function WithdrawDashboard({
               </span>
               <button
                 type="button"
-                disabled={!user || blocked || !!tx.busy}
-                onClick={() => claim(i)}
+                disabled={!user || !!tx.busy || (isPaidOut(i.id) ? !((i.claimable ?? i.amount ?? 0) > 0) : blocked)}
+                onClick={() => (isPaidOut(i.id) ? setChoice(i) : claim(i))}
                 className="btn btn-primary !rounded-lg !px-2.5 !py-1 text-2xs font-semibold"
               >
-                {tx.busy === i.label ? <Spinner /> : isPaidOut(i.id) ? "Claim" : "Collect"}
+                {tx.busy === i.label || tx.busy === `Reinvesting ${i.name}...` ? <Spinner /> : isPaidOut(i.id) ? "Claim" : "Collect"}
               </button>
             </div>
           </div>
@@ -229,9 +290,32 @@ export function WithdrawDashboard({
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
       {tx.result && <Notice tone={tx.result.tone}>{tx.result.text}</Notice>}
 
+      {/* Reinvest balance: incomes sent to reinvest wait here until they become one reinvest package */}
+      {!user?.isTopId && (
+        <section className="card flex items-center justify-between gap-3 border border-white/[0.08] p-4" aria-label="Reinvest balance">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 items-center justify-center rounded-2xl bg-neon/10 text-neon">
+              <Refresh2 size={22} color="currentColor" variant="Bulk" />
+            </span>
+            <div>
+              <div className="text-xs text-muted">Reinvest balance</div>
+              <div className="mt-0.5 text-lg text-white">{money(reinvestBalance)}</div>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={!user || !!tx.busy || reinvestBalance < MIN_REINVEST_USD}
+            onClick={reinvestNow}
+            className="btn btn-primary !rounded-lg px-3.5 py-2 text-xs font-semibold"
+          >
+            {tx.busy === "Reinvesting..." ? <Spinner /> : reinvestBalance < MIN_REINVEST_USD ? `Min $${MIN_REINVEST_USD}` : "Reinvest"}
+          </button>
+        </section>
+      )}
+
       {/* Claim first, then withdraw */}
-      <div className="grid grid-cols-3 gap-2">
-        {(["claim", "withdraw", "reinvest"] as const).map((m) => (
+      <div className="grid grid-cols-2 gap-2">
+        {(["claim", "withdraw"] as const).map((m) => (
           <button
             key={m}
             type="button"
@@ -243,7 +327,7 @@ export function WithdrawDashboard({
               mode === m ? "btn btn-primary !rounded-2xl !py-3" : "bg-[#1b1f26] text-[#b9c2bc] hover:text-white"
             }`}
           >
-            {m === "claim" ? "Claim" : m === "withdraw" ? "Withdraw" : "Reinvest"}
+            {m === "claim" ? "Claim" : "Withdraw"}
           </button>
         ))}
       </div>
@@ -341,23 +425,77 @@ export function WithdrawDashboard({
             </div>
           </div>
 
-        {/* 3. One button */}
-        <button
-          type="button"
-          disabled={!user || !!hint || !!tx.busy}
-          onClick={submit}
-          className="btn btn-primary w-full py-3 text-sm font-semibold"
-        >
-          {tx.busy === item.label ? <Spinner /> : `Withdraw ${money(Math.max(0, typed))}`}
-        </button>
+        {/* 3. Withdraw (paid in CARB over the time picked) or reinvest (no fee) */}
+        <div className={`grid gap-3 ${user?.isTopId ? "grid-cols-1" : "grid-cols-2"}`}>
+          <button
+            type="button"
+            disabled={!user || !!hint || !!tx.busy}
+            onClick={submit}
+            className="btn btn-primary w-full py-3 text-sm font-semibold"
+          >
+            {tx.busy === item.label ? <Spinner /> : `Withdraw ${money(Math.max(0, typed))}`}
+          </button>
+          {!user?.isTopId && (
+            <button
+              type="button"
+              disabled={!user || !!reinvestHint || !!tx.busy}
+              onClick={reinvestWorking}
+              className="w-full cursor-pointer rounded-2xl border border-[#22c55e] bg-[#14171d] py-3 text-sm font-semibold text-white transition hover:bg-[#1b1f26] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {tx.busy === "Reinvesting working income..." ? <Spinner /> : `Reinvest ${money(Math.max(0, typed))}`}
+            </button>
+          )}
+        </div>
       </section>
       )}
-
-      {mode === "reinvest" && <ReinvestPanel user={user} addresses={addresses} market={market} onDone={onDone} />}
 
       {mode === "withdraw" && (
         <VestingStreams account={account ?? undefined} refreshKey={user} busy={tx.busy} onClaim={claimStream} />
       )}
+
+      {/* Claim choice: pay out in CARB, or send to the reinvest balance */}
+      <BottomSheet open={!!choice} onClose={() => setChoice(undefined)} title={choice?.name ?? "Claim"}>
+        {choice && (
+          <div className="flex flex-col gap-3">
+            <SheetBlock>
+              <dl>
+                <Row label="Available now" value={money(choice.claimable ?? choice.amount ?? 0)} accent />
+              </dl>
+            </SheetBlock>
+            <button
+              type="button"
+              disabled={!!tx.busy || !!cardHint(choice)}
+              onClick={() => {
+                const i = choice;
+                setChoice(undefined);
+                claim(i);
+              }}
+              className="btn btn-primary w-full py-3 text-sm font-semibold"
+            >
+              {cardHint(choice) ?? "Claim to wallet · paid in CARB, 5% fee"}
+            </button>
+            {!user?.isTopId && (
+              <button
+                type="button"
+                disabled={!!tx.busy}
+                onClick={() => {
+                  const i = choice;
+                  setChoice(undefined);
+                  reinvestIncome(i);
+                }}
+                className="w-full cursor-pointer rounded-2xl border border-[#22c55e] bg-[#14171d] py-3 text-sm font-semibold text-white transition hover:bg-[#1b1f26] disabled:opacity-40"
+              >
+                Reinvest · no fee
+              </button>
+            )}
+            {!user?.isTopId && choice.id === "roi" && (
+              <p className="text-2xs text-muted">
+                Either way your 30-day ROI cycle and the 90-day loyalty bonus clock restart.
+              </p>
+            )}
+          </div>
+        )}
+      </BottomSheet>
     </div>
   );
 }
