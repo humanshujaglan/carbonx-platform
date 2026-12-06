@@ -2,7 +2,7 @@ import { PlatformDashboard } from "@/components/platform-dashboard";
 
 export const metadata = {
   title: "Withdrawals & Yield Payout Portal | CarbonX",
-  description: "Withdraw daily ROI, booster income, working balance, rank salaries, and contest rewards on BSC Testnet.",
+  description: "Withdraw daily ROI, booster income, working balance, rank salaries, and pool rewards on BSC.",
 };
 
 export default function WithdrawPage() {

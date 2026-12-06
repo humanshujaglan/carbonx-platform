@@ -18,7 +18,7 @@ import {
 import { rankLabel, shortAddr, usd } from "@/lib/format";
 import { platformAbi } from "@/lib/abi";
 import { viewAddress, platformAddress } from "@/lib/config";
-import { publicClient, formatLeaderCode, type PlatformAddresses, type PlatformUser } from "@/lib/platform";
+import { publicClient, type PlatformAddresses, type PlatformUser } from "@/lib/platform";
 import { Pill, Spinner, useToast } from "./ui";
 import { useWallet } from "./wallet";
 
@@ -29,8 +29,6 @@ export type DetailedUserNode = {
   totalPackagesCount: number;
   totalInvestment: bigint;
   directCount: number;
-  leaderCodeActive: boolean;
-  leaderCode?: string;
   boosterActive: boolean;
   boosterTier: number;
   teamVolume: bigint;
@@ -98,7 +96,7 @@ export function StructureView({
     ): Promise<DetailedUserNode> => {
       const vAddr = viewAddress;
 
-      const [u, directsList, leaderCode] = (await Promise.all([
+      const [u, directsList] = (await Promise.all([
         publicClient
           .readContract({
             address: vAddr,
@@ -115,15 +113,7 @@ export function StructureView({
             args: [targetAddress],
           })
           .catch(() => [] as Address[]),
-        publicClient
-          .readContract({
-            address: vAddr,
-            abi: platformAbi,
-            functionName: "leaderCodeOf",
-            args: [targetAddress],
-          })
-          .catch(() => 0n),
-      ])) as [any, Address[], bigint];
+      ])) as [any, Address[]];
 
       const posIds = u?.positionIds ?? [];
       const totalPackagesCount = posIds.length;
@@ -147,8 +137,6 @@ export function StructureView({
         totalPackagesCount,
         totalInvestment: u?.totalActiveDeposit ?? 0n,
         directCount: directsList.length,
-        leaderCodeActive: leaderCode > 0n,
-        leaderCode: leaderCode > 0n ? `#${formatLeaderCode(leaderCode).toString()}` : undefined,
         boosterActive: Number(u?.boosterTier ?? 0n) > 0,
         boosterTier: Number(u?.boosterTier ?? 0n),
         teamVolume: u?.totalTeamBusiness ?? 0n,
@@ -176,7 +164,6 @@ export function StructureView({
         totalPackagesCount: 0,
         totalInvestment: 0n,
         directCount: 0,
-        leaderCodeActive: false,
         boosterActive: false,
         boosterTier: 0,
         teamVolume: 0n,
@@ -354,7 +341,7 @@ export function StructureView({
         {loading ? (
           <div className="p-16 flex flex-col items-center justify-center gap-3">
             <Spinner />
-            <span className="text-xs text-muted">Reading on-chain network hierarchy from BSC Testnet...</span>
+            <span className="text-xs text-muted">Reading on-chain network hierarchy from BSC...</span>
           </div>
         ) : !currentFocus ? (
           <div className="well p-10 text-center text-xs text-muted">
@@ -392,7 +379,7 @@ export function StructureView({
                 <table className="w-full min-w-max border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-white/[0.08] text-muted">
-                      {["#", "Address", "Sponsor", "Rank", "Deposit", "Team business", "Directs", "Booster", "Leader code", ""].map(
+                      {["#", "Address", "Sponsor", "Rank", "Deposit", "Team business", "Directs", "Booster", ""].map(
                         (h, i) => (
                           <th key={h + i} className="whitespace-nowrap px-3 py-2 font-normal">
                             {h}
@@ -431,7 +418,6 @@ export function StructureView({
                         <td className="whitespace-nowrap px-3 py-2.5">{usd(n.teamVolume)}</td>
                         <td className="px-3 py-2.5">{n.directCount}</td>
                         <td className="whitespace-nowrap px-3 py-2.5">{n.boosterActive ? `Tier ${n.boosterTier}` : "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-2.5">{n.leaderCode ?? "—"}</td>
                         <td className="px-3 py-2.5">
                           <button
                             type="button"
@@ -534,9 +520,7 @@ export function StructureView({
                   <button
                     type="button"
                     onClick={() => {
-                      const displayLeaderCode = formatLeaderCode(user?.leaderCode);
-                      const leaderParam = displayLeaderCode > 0n ? `&leader=${displayLeaderCode.toString()}` : "";
-                      navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${account}${leaderParam}`);
+                      navigator.clipboard?.writeText(`${window.location.origin}/register?ref=${account}`);
                       toast.show("Referral link copied!");
                     }}
                     className="btn btn-primary !rounded-lg px-4 py-2 text-xs font-semibold"

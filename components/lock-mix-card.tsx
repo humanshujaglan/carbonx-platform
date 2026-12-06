@@ -20,7 +20,7 @@ export function LockMixCard({
   let locked = 0;
   for (const pos of active) {
     const principal = Number(formatUnits(pos.initialPrincipal, 18));
-    if (pos.lockType === LockType.FLEXIBLE) flexible += principal;
+    if (pos.lockType === LockType.FLEXIBLE || pos.lockType === LockType.REINVEST) flexible += principal;
     else if (pos.lockType === LockType.LOCKED_100) locked += principal;
     else {
       // Hybrid package: half runs flexible, half locked

@@ -91,7 +91,7 @@ export function PackagesList({
   async function handleConvert(pos: EnhancedPosition, idx: number) {
     if (!addresses || !account) return;
     const ok = window.confirm(
-      `Convert package #${idx + 1} to 50/50? Half keeps earning flexible, the other half locks for ${LOCK_DETAILS[LockType.LOCKED_50].lockDays} days at 0.33% daily compounding. This can't be undone.`
+      `Convert package #${idx + 1} to 50/50? Half keeps earning flexible, the other half locks for ${LOCK_DETAILS[LockType.LOCKED_50].lockDays} days at 0.467% daily compounding. This can't be undone.`
     );
     if (!ok) return;
     await tx.run(
@@ -156,7 +156,7 @@ export function PackagesList({
               </button>
             );
           }
-          const accent = pos.lockType === LockType.FLEXIBLE ? GREEN : AMBER;
+          const accent = pos.lockType === LockType.FLEXIBLE || pos.lockType === LockType.REINVEST ? GREEN : AMBER;
           const left = convertLeft(pos);
           return (
             // A div, not a button: the convert button can't sit inside the open-details button

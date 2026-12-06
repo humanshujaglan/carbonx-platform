@@ -1,38 +1,57 @@
 /**
- * Client-side port of the ROI / booster math in the CarbonX contracts
+ * Client-side port of the ROI / booster math in the CarbonX v2 contracts
  * (`DaddyFormulae.sol`, `PlatformEarnEngine.sol`, `PlatformView.getPositionLiveAccruedRoi`).
  *
- * Flexible ROI is NOT a flat 0.33%/day. Each 30-day cycle is split into six 5-day slots
- * whose daily bps depend on the active LHR tier and are backloaded. The cycle restarts
+ * Flexible ROI is NOT a flat rate. Each 30-day cycle is split into six 5-day slots whose daily bps
+ * depend on the active LHR tier and are backloaded (15% per cycle at Tier 1 by default). The slots are
+ * owner-editable on-chain, so they are read live from the earn engine (`setFlexSlots`). The cycle restarts
  * from slot 1 whenever ROI is withdrawn (`roiCycleStartTime` reset).
- * Locked ROI compounds at 0.33%/day on the growing balance until the 2.5x cap (day 381).
- * Booster pays 1/3, 2/3 or 3/3 of the flexible schedule on the first package amount.
+ * Locked ROI compounds at 0.467%/day on the growing balance until the 2.5x cap (day 269).
+ * Booster keeps the old 10% curve (its own slot table) and pays 1/3, 2/3 or 3/3 of it on the first package.
  */
 import { LockType } from "./config";
 
 export const DAY_SECONDS = 86_400;
 export const CYCLE_SECONDS = 30 * DAY_SECONDS;
 export const SLOT_DAYS = 5;
-export const LOCKED_DAILY_RATE = 0.0033;
-export const LOCKED_CAP_DAY = 381;
+export const LOCKED_DAILY_RATE = 0.00467;
+export const LOCKED_CAP_DAY = 269;
 export const CAP_MULTIPLIER = 2.5;
-/** Contract minimum for ROI / booster / leader withdrawals (MIN_WITHDRAWAL). */
+/** Contract minimum for ROI / booster / rank withdrawals (MIN_WITHDRAWAL). */
 export const MIN_WITHDRAWAL_USD = 10;
-/** Top ID ROI (`accrueTopId`): linear 0.5%/day on topIdCurrentPrincipal, 25% to the partner pool. */
-export const TOP_ID_DAILY_RATE = 0.005;
-export const TOP_ID_KEEP_SHARE = 0.75;
+/** Top ID ROI (`accrueTopId`): linear 0.7%/day on topIdCurrentPrincipal, all kept by the Top ID. */
+export const TOP_ID_DAILY_RATE = 0.007;
+export const TOP_ID_KEEP_SHARE = 1;
 
 /** Working income withdrawal options (`DaddyFormulae.getVestingParams`); deduction includes the 5% fee. */
 export const VESTING_OPTIONS = [
   { id: 0, deductionPct: 25, duration: "12 hours" },
   { id: 1, deductionPct: 20, duration: "1 day" },
-  { id: 2, deductionPct: 15, duration: "10 days" },
-  { id: 3, deductionPct: 10, duration: "20 days" },
-  { id: 4, deductionPct: 5, duration: "30 days" },
+  { id: 2, deductionPct: 15, duration: "2 days" },
+  { id: 3, deductionPct: 10, duration: "3 days" },
+  { id: 4, deductionPct: 5, duration: "5 days" },
 ] as const;
 
-/** Daily bps for each 5-day slot, per LHR tier index (0 = Healthy … 4 = Rescue). */
-export const FLEX_SLOT_BPS: readonly (readonly number[])[] = [
+/**
+ * Flexible ROI: daily bps for each 5-day slot, per LHR tier index (0 = Healthy … 4 = Rescue).
+ * Starts as the v2 contract defaults (1,500 bps per cycle, 750 in Rescue) and is replaced with the live
+ * on-chain schedule (`earnEngine.getRoiSlots`) on every data load.
+ */
+export let FLEX_SLOT_BPS: readonly (readonly number[])[] = [
+  [22, 23, 45, 45, 75, 90],
+  [15, 15, 37, 38, 90, 105],
+  [7, 8, 30, 30, 105, 120],
+  [3, 6, 15, 21, 112, 143],
+  [0, 1, 5, 9, 60, 75],
+];
+
+/** Replace the flexible schedule with the live on-chain one (5 tiers x 6 slots). Ignored if malformed. */
+export function setFlexSlots(slots: readonly (readonly number[])[]) {
+  if (slots.length === 5 && slots.every((t) => t.length === 6)) FLEX_SLOT_BPS = slots;
+}
+
+/** Booster keeps the old 10% curve (`DaddyFormulae.boosterBaseSlots`); it is not part of the editable slots. */
+export const BOOSTER_SLOT_BPS: readonly (readonly number[])[] = [
   [15, 15, 30, 30, 50, 60],
   [10, 10, 25, 25, 60, 70],
   [5, 5, 20, 20, 70, 80],
@@ -40,7 +59,7 @@ export const FLEX_SLOT_BPS: readonly (readonly number[])[] = [
   [0, 1, 3, 6, 40, 50],
 ];
 
-export const LHR_TIER_NAMES = ["Healthy", "Normal", "Caution", "Stressed", "Rescue"] as const;
+export const LHR_TIER_NAMES = ["Healthy", "Moderate", "Guard", "High Strain", "Rescue"] as const;
 
 export function lhrTierLabel(tier: number): string {
   const idx = clampTier(tier);
@@ -51,9 +70,9 @@ function clampTier(tier: number): number {
   return Math.min(Math.max(Math.trunc(tier) || 0, 0), FLEX_SLOT_BPS.length - 1);
 }
 
-/** Full-cycle bps: 1,000 (10%) for tiers 1-4, 500 (5%) for Rescue. */
-export function cycleMaxBps(tier: number): number {
-  return clampTier(tier) >= 4 ? 500 : 1000;
+/** Full-cycle bps = 5 days x the sum of the six slots (1,500 = 15% for tiers 1-4 and 750 for Rescue by default). */
+export function cycleMaxBps(tier: number, table: readonly (readonly number[])[] = FLEX_SLOT_BPS): number {
+  return table[clampTier(tier)].reduce((sum, bps) => sum + bps, 0) * SLOT_DAYS;
 }
 
 /** Day index inside the current cycle (0-29) and the slot it belongs to (0-5). */
@@ -64,12 +83,12 @@ export function cyclePosition(elapsedSec: number) {
 }
 
 /** bps being earned per day right now for a flexible principal. */
-export function flexDailyBps(tier: number, elapsedSec: number): number {
-  return FLEX_SLOT_BPS[clampTier(tier)][cyclePosition(elapsedSec).slot];
+export function flexDailyBps(tier: number, elapsedSec: number, table: readonly (readonly number[])[] = FLEX_SLOT_BPS): number {
+  return table[clampTier(tier)][cyclePosition(elapsedSec).slot];
 }
 
-function partialCycleBps(tier: number, day: number): number {
-  const rates = FLEX_SLOT_BPS[clampTier(tier)];
+function partialCycleBps(tier: number, day: number, table: readonly (readonly number[])[]): number {
+  const rates = table[clampTier(tier)];
   let bps = 0;
   for (let d = 0; d < day; d++) bps += rates[Math.floor(d / SLOT_DAYS)];
   return bps;
@@ -79,18 +98,23 @@ function partialCycleBps(tier: number, day: number): number {
  * Cumulative flexible bps after `elapsedSec`. `smooth=false` matches the contract
  * (credited per completed day); `smooth=true` also adds the in-progress fraction of today.
  */
-export function flexCumulativeBps(tier: number, elapsedSec: number, smooth = false): number {
+export function flexCumulativeBps(
+  tier: number,
+  elapsedSec: number,
+  smooth = false,
+  table: readonly (readonly number[])[] = FLEX_SLOT_BPS
+): number {
   if (elapsedSec <= 0) return 0;
   const fullCycles = Math.floor(elapsedSec / CYCLE_SECONDS);
   const { day, slot, dayFraction } = cyclePosition(elapsedSec);
-  let bps = fullCycles * cycleMaxBps(tier) + partialCycleBps(tier, day);
-  if (smooth) bps += dayFraction * FLEX_SLOT_BPS[clampTier(tier)][slot];
+  let bps = fullCycles * cycleMaxBps(tier, table) + partialCycleBps(tier, day, table);
+  if (smooth) bps += dayFraction * table[clampTier(tier)][slot];
   return bps;
 }
 
 /**
  * Booster tiers (`PlatformContract._checkBoosterEligibility`): direct business needed to qualify, within
- * `BOOSTER_WINDOW_DAYS` of registration. Each tier pays that share of the flexible ROI schedule on the first package.
+ * `BOOSTER_WINDOW_DAYS` of registration. Each tier pays that share of the booster (10%) schedule on the first package.
  */
 export const BOOSTER_WINDOW_DAYS = 14;
 export const BOOSTER_TIERS = [
@@ -109,7 +133,8 @@ export function boosterShare(boosterTier: number): number {
 
 /**
  * Not-yet-accrued bps since the contract checkpoint (`completedCycles`, `lastBps`),
- * mirroring `_flexBasisUpTo` / `_boosterDeltaBpsUpTo`. `share` scales the schedule (booster).
+ * mirroring `_flexBasisUpTo` / `_boosterDeltaBpsUpTo`. `share` scales the schedule (booster);
+ * pass `BOOSTER_SLOT_BPS` as `table` for booster math.
  */
 export function deltaBpsSinceCheckpoint(
   tier: number,
@@ -117,12 +142,13 @@ export function deltaBpsSinceCheckpoint(
   completedCycles: number,
   lastBps: number,
   share = 1,
-  smooth = true
+  smooth = true,
+  table: readonly (readonly number[])[] = FLEX_SLOT_BPS
 ): number {
   if (elapsedSec <= 0) return 0;
   const full = Math.floor(elapsedSec / CYCLE_SECONDS);
-  const cur = flexCumulativeBps(tier, elapsedSec % CYCLE_SECONDS, smooth) * share;
-  const cycleMax = cycleMaxBps(tier) * share;
+  const cur = flexCumulativeBps(tier, elapsedSec % CYCLE_SECONDS, smooth, table) * share;
+  const cycleMax = cycleMaxBps(tier, table) * share;
   if (full > completedCycles) {
     return Math.max(0, cycleMax - lastBps) + (full - completedCycles - 1) * cycleMax + cur;
   }
@@ -130,7 +156,7 @@ export function deltaBpsSinceCheckpoint(
   return 0;
 }
 
-/** Compounded locked gain on `principal` after `elapsedSec` (capped at day 381). */
+/** Compounded locked gain on `principal` after `elapsedSec` (capped at day 269). */
 export function lockedGain(principal: number, elapsedSec: number, smooth = true): number {
   if (principal <= 0 || elapsedSec <= 0) return 0;
   const exactDays = elapsedSec / DAY_SECONDS;
@@ -140,7 +166,7 @@ export function lockedGain(principal: number, elapsedSec: number, smooth = true)
   return Math.min(value - principal, principal * CAP_MULTIPLIER);
 }
 
-/** Today's locked earning in USD (0.33% of the compounded balance, 0 once capped). */
+/** Today's locked earning in USD (0.467% of the compounded balance, 0 once capped). */
 export function lockedDailyUsd(principal: number, elapsedSec: number): number {
   const days = Math.floor(Math.max(0, elapsedSec) / DAY_SECONDS);
   if (principal <= 0 || days >= LOCKED_CAP_DAY) return 0;
@@ -223,7 +249,7 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
       dailyUsd,
       dailyPct: TOP_ID_DAILY_RATE * TOP_ID_KEEP_SHARE * 100,
       capUsd: null,
-      schedule: `Top ID · ${(TOP_ID_DAILY_RATE * 100).toFixed(2)}%/day linear · ${TOP_ID_KEEP_SHARE * 100}% kept`,
+      schedule: `Top ID · ${(TOP_ID_DAILY_RATE * 100).toFixed(2)}%/day linear`,
     };
   }
 
@@ -237,7 +263,7 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
   let dailyUsd = 0;
   const parts: string[] = [];
 
-  if (pos.lockType === LockType.FLEXIBLE || isHybrid) {
+  if (pos.lockType === LockType.FLEXIBLE || pos.lockType === LockType.REINVEST || isHybrid) {
     const flexPrincipal = isHybrid ? principal / 2 : principal;
     const credited = toUsd18(isHybrid ? pos.flexRoiAccrued : pos.roiAccrued);
     const room = Math.max(0, flexPrincipal * CAP_MULTIPLIER - credited);
@@ -256,7 +282,7 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
     accruedUsd += lockedGain(lockPrincipal, elapsed);
     dailyUsd += lockedDailyUsd(lockPrincipal, elapsed);
     const day = Math.min(Math.floor(elapsed / DAY_SECONDS) + 1, LOCKED_CAP_DAY);
-    parts.push(`${isHybrid ? "Locked half: " : ""}Day ${day}/${LOCKED_CAP_DAY} · 0.33% compounding`);
+    parts.push(`${isHybrid ? "Locked half: " : ""}Day ${day}/${LOCKED_CAP_DAY} · ${(LOCKED_DAILY_RATE * 100).toFixed(3)}% compounding`);
   }
 
   return {

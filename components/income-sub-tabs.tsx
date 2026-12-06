@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Cup,
   Hierarchy,
   SecuritySafe,
   Share,
@@ -12,7 +11,6 @@ export type IncomeSubTabId =
   | "all"
   | "level"
   | "direct"
-  | "contests"
   | "rewardPool";
 
 export interface IncomeSubTabItem {
@@ -24,8 +22,7 @@ export interface IncomeSubTabItem {
 const SUB_TABS: IncomeSubTabItem[] = [
   { id: "all", label: "All Streams", icon: Wallet3 },
   { id: "level", label: "Referral Income", icon: Hierarchy },
-  { id: "direct", label: "Direct + Lock Income", icon: Share },
-  { id: "contests", label: "Prize Contests", icon: Cup },
+  { id: "direct", label: "Direct Income", icon: Share },
   { id: "rewardPool", label: "Reward Pool", icon: SecuritySafe },
 ];
 

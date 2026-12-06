@@ -3,16 +3,17 @@
 import { useState } from "react";
 import { formatUnits } from "viem";
 import { LockType } from "@/lib/config";
-import { rankLabel, shortAddr, usd, money } from "@/lib/format";
+import { rankLabel, usd } from "@/lib/format";
 import {
   DAY_SECONDS,
   FLEX_SLOT_BPS,
   SLOT_DAYS,
   TOP_ID_DAILY_RATE,
   TOP_ID_KEEP_SHARE,
+  BOOSTER_SLOT_BPS,
   boosterShare,
+  cycleMaxBps,
   packageLiveRoi,
-  packageRates,
 } from "@/lib/roi";
 import type { PlatformMarket, PlatformUser } from "@/lib/platform";
 import { CardHeader, Row } from "./ui";
@@ -20,7 +21,7 @@ import { InfoSheet, SheetBlock } from "./info-sheet";
 import { LiveStreamTicker, useLiveIncomeStreams } from "./incomes-dashboard";
 
 /**
- * Package ROI, Booster, Leader and Rank Income: total earned to date, withdrawn or not.
+ * Package ROI, Booster and Rank Income: total earned to date, withdrawn or not.
  * Display only; claiming happens on the Withdraw page.
  */
 export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market?: PlatformMarket }) {
@@ -42,8 +43,10 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
     roiSchedule,
   } = useLiveIncomeStreams(user, lhrTier);
   const boosterTier = user?.boosterTier ?? 0;
-  const boosterMonthlyPct = packageRates(LockType.FLEXIBLE, isTopId ? 0 : lhrTier).monthlyPct * boosterShare(boosterTier);
-  const hasLockedPositions = !!user?.positions.some((p) => p.active && !p.isCapped && p.lockType !== LockType.FLEXIBLE);
+  const boosterMonthlyPct = (cycleMaxBps(isTopId ? 0 : lhrTier, BOOSTER_SLOT_BPS) / 100) * boosterShare(boosterTier);
+  const hasLockedPositions = !!user?.positions.some(
+    (p) => p.active && !p.isCapped && (p.lockType === LockType.LOCKED_100 || p.lockType === LockType.LOCKED_50)
+  );
 
   // Lifetime totals: the contract's *Withdrawn counters are gross, so withdrawn + pending + not yet settled.
   const toUsd = (v: bigint) => Number(formatUnits(v, 18));
@@ -57,9 +60,6 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
         0
       );
   const boosterEarned = user ? toUsd(user.boosterIncomeWithdrawn) + liveBooster : 0;
-  const leaderEarned = user
-    ? toUsd(user.leaderIncomeWithdrawn + user.leaderIncomePending + user.pendingLeaderBonusAvailable + user.pendingLeaderBonusLocked)
-    : 0;
   const rankEarned = user ? toUsd(user.rankIncomeWithdrawn) + liveRank : 0;
 
   return (
@@ -76,13 +76,13 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                     <p>
                       Daily returns on your active packages. Flexible packages run on a 30-day cycle split into six
                       5-day slots; the daily rate rises each slot and depends on the current liquidity tier. The cycle
-                      restarts when you withdraw ROI. Locked packages compound 0.33% per day and are paid at 2.5x.
+                      restarts when you withdraw ROI. Locked packages compound 0.467% per day and are paid at 2.5x.
                     </p>
                     {isTopId && user && (
                       <SheetBlock title="Top ID ROI">
                         <Row
                           label="Rate"
-                          value={`${(TOP_ID_DAILY_RATE * 100).toFixed(2)}%/day on ${usd(user.topIdPrincipal)} · ${TOP_ID_KEEP_SHARE * 100}% kept`}
+                          value={`${(TOP_ID_DAILY_RATE * TOP_ID_KEEP_SHARE * 100).toFixed(2)}%/day on ${usd(user.topIdPrincipal)}`}
                         />
                       </SheetBlock>
                     )}
@@ -111,7 +111,7 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                         />
                         {hasLockedPositions && (
                           <Row
-                            label="Locked (0.33% compounding)"
+                            label="Locked (0.467% compounding)"
                             value={`$${liveLockedRoi.toFixed(4)} · +$${(lockedPerSecUsd * DAY_SECONDS).toFixed(4)}/day`}
                           />
                         )}
@@ -141,8 +141,8 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                   <InfoSheet title="Booster Income">
                     <p>
                       Extra daily income on your first package, unlocked by sponsoring direct business. Tier 1, 2 and 3
-                      pay one third, two thirds and the full ROI slot rate. It runs on the same 30-day cycle as your ROI
-                      and stops once it reaches 1.0x of the first package.
+                      pay one third, two thirds and the full booster slot rate (10% per 30 days at Tier 1). It runs on the
+                      same 30-day cycle as your ROI and stops once it reaches 1.0x of the first package.
                     </p>
                     <SheetBlock title="Your booster">
                       <dl>
@@ -171,40 +171,7 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
             </div>
           </section>
 
-        {/* 6. Leader Income (Business Development Fund / BDF) */}
-          <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
-            <div className="flex flex-col gap-6">
-              <CardHeader
-                stacked
-                title="Leader Income"
-                right={
-                  <InfoSheet title="Leader Income">
-                    <p>
-                      Business Development Fund (BDF) allocation shared with qualifying network leaders. Your balance
-                      grows when the leader code you used earns from the fund. Each bonus is locked for 24 hours after it
-                      is earned, then it moves to Available and can be claimed.
-                    </p>
-                    <SheetBlock title="Your leader">
-                      <dl>
-                        <Row
-                          label="Leader"
-                          value={
-                            user && user.usedLeader && user.usedLeader !== "0x0000000000000000000000000000000000000000"
-                              ? shortAddr(user.usedLeader)
-                              : "No leader code used"
-                          }
-                          accent
-                        />
-                      </dl>
-                    </SheetBlock>
-                  </InfoSheet>
-                }
-              />
-              <div className="text-base font-normal text-white">{money(leaderEarned)}</div>
-            </div>
-          </section>
-
-        {/* 7. Rank Career Salary */}
+        {/* 3. Rank Career Salary */}
           <section className="card torch flex flex-col justify-between gap-4 p-3.5 sm:gap-5 sm:p-6 border border-white/[0.08]">
             <div className="flex flex-col gap-6">
               <CardHeader
@@ -213,7 +180,7 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                 right={
                   <InfoSheet title="Rank Income">
                     <p>
-                      Weekly salary for qualifying career ranks (Rank 1 to Rank 20), based on your team leg business.
+                      Weekly salary for qualifying career ranks, based on your team leg business.
                     </p>
                     <SheetBlock title="Your legs">
                       <dl>

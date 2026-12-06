@@ -4,12 +4,11 @@ import { useState } from "react";
 import { Copy } from "iconsax-react";
 import { shortAddr, usd } from "@/lib/format";
 import type { PlatformAddresses, PlatformUser } from "@/lib/platform";
-import { LeaderCodeCard } from "./leader-code-card";
 import { RankBusinessCard } from "./rank-business-card";
 import { StructureView, type TeamView } from "./structure-view";
 import { useToast } from "./ui";
 
-/** Team: your numbers, leader code, rank progress, direct members and the downline tree. */
+/** Team: your numbers, rank progress, direct members and the downline tree. */
 export function TeamPage({
   user,
   addresses,
@@ -81,7 +80,6 @@ export function TeamPage({
         </dl>
       </section>
 
-      <LeaderCodeCard user={user} addresses={addresses} onDone={onDone} />
       <RankBusinessCard user={user} />
 
       {/* Direct members */}

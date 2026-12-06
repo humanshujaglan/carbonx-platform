@@ -14,12 +14,11 @@ import timerImage from "@/public/timer.png";
 import depositImage from "@/public/deposit.png";
 import { platformAddress } from "@/lib/config";
 import { shortAddr, usd } from "@/lib/format";
-import { formatLeaderCode, usePlatform } from "@/lib/platform";
+import { usePlatform } from "@/lib/platform";
 import { Header, type NavTab } from "./header";
 import { ClaimIncomeCards } from "./claim-income-cards";
 import { IncomesDashboard } from "./incomes-dashboard";
 import { IncomeHero } from "./income-hero";
-import { PartnerPoolPage, useIsPartner } from "./partner-pool-page";
 import { WithdrawDashboard } from "./withdraw-dashboard";
 import { SellPage } from "./sell-page";
 import { InvestCard } from "./invest-card";
@@ -28,9 +27,6 @@ import { PackagesList } from "./packages-list";
 import { RegisterCard } from "./register-card";
 import { BoosterTiersCard } from "./booster-tiers-card";
 import { BonanzaProgressCard } from "./bonanza-progress";
-import { LeaderCodeCard } from "./leader-code-card";
-import { LeaderPrizeContestCard } from "./leader-prize-contest-card";
-import { ContestStartedModal, useContestSeenToday } from "./contest-started-modal";
 import { LockMixCard } from "./lock-mix-card";
 import { QuickActions } from "./quick-actions";
 import { UnlockScheduleCard } from "./unlock-schedule-card";
@@ -49,16 +45,6 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
   const { account, connect, hasWallet, ready } = useWallet();
   const { addresses, market, user, error, refresh, loading } = usePlatform(account);
   const [activeTab, setActiveTab] = useState<NavTab>(initialTab);
-  const isPartner = useIsPartner(account, addresses);
-  // Leader Prize Contest popup: once per UTC day (per browser) when today's contest has triggered on-chain
-  const [contestSeen, closeContest] = useContestSeenToday();
-  const contestOpen = !!market?.contestTriggered && !contestSeen;
-  // const contestOpen = !contestSeen;
-
-  // The partner page is for active Top ID partners only
-  useEffect(() => {
-    if (activeTab === "partner" && isPartner === false) setActiveTab("dashboard");
-  }, [activeTab, isPartner]);
   // Pages opened from the home quick actions behave like in-app screens: no header or bottom bar, back arrow instead
   const [internalScreen, setInternalScreen] = useState(false);
 
@@ -110,14 +96,11 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
     if (!entered) router.replace("/login");
   }, [ready, loading, account, isUserRegistered, router]);
 
-  // Once the leader code is unlocked it travels with the referral link (with offset +1110), so new members register under it
-  const displayLeaderCode = formatLeaderCode(user?.leaderCode);
-  const leaderParam = displayLeaderCode > 0n ? `&leader=${displayLeaderCode.toString()}` : "";
   const refUrl =
     typeof window !== "undefined" && account
-      ? `${window.location.origin}/register?ref=${account}${leaderParam}`
+      ? `${window.location.origin}/register?ref=${account}`
       : account
-      ? `https://carbonx.finance/register?ref=${account}${leaderParam}`
+      ? `https://carbonx.finance/register?ref=${account}`
       : "";
 
   const copyReferralLink = () => {
@@ -154,7 +137,6 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
 
   return (
     <div className="flex flex-col gap-6">
-      <ContestStartedModal open={contestOpen} onClose={closeContest} />
       {internalScreen ? (
         <div className="px-3 pt-3 sm:px-6">
           <button
@@ -272,10 +254,6 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
             onNavigateTab={setActiveTab}
           />
 
-          <LeaderPrizeContestCard market={market} addresses={addresses} />
-
-          <LeaderCodeCard user={user ?? undefined} addresses={addresses} onDone={refresh} />
-
           <CappingCard user={user ?? undefined} lhrTier={market.lhrTier} />
 
           {/* Protocol & Market Overview */}
@@ -309,9 +287,6 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
         />
       )}
 
-      {/* Top ID partner pool (to be limited to approved partners) */}
-      {activeTab === "partner" && isPartner && <PartnerPoolPage addresses={addresses} onDone={refresh} />}
-
       {/* Tab 4: Team & Network */}
       {activeTab === "team" && <TeamPage user={user} addresses={addresses} onDone={refresh} />}
 
@@ -323,7 +298,7 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
           </div>
 
           {/* Floating Designer Bottom Navbar */}
-          <BottomNavbar activeTab={activeTab} onTabChange={setActiveTab} showPartner={isPartner === true} />
+          <BottomNavbar activeTab={activeTab} onTabChange={setActiveTab} />
         </>
       )}
     </div>

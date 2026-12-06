@@ -6,6 +6,7 @@ import { keccak256, toHex } from "viem";
  */
 const MESSAGES: Record<string, string> = {
   AlreadyClaimed: "Already claimed.",
+  NothingToReinvest: "Nothing to send to reinvest yet.",
   AlreadyClaimedPartnerPool: "Partner pool reward already claimed.",
   AlreadyClaimedPool: "Pool reward already claimed.",
   AlreadyInitialized: "Already initialized.",

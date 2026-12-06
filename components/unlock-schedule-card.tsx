@@ -10,7 +10,7 @@ import { CountdownTimer } from "./countdown-timer";
 import type { NavTab } from "./header";
 import { money } from "@/lib/format";
 
-/** Locked packages: when each one unlocks and how much it pays at the 2.5x cap (day 381). */
+/** Locked packages: when each one unlocks and how much it pays at the 2.5x cap (day 269). */
 export function UnlockScheduleCard({
   user,
   onNavigateTab,

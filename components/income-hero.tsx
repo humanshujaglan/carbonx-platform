@@ -19,11 +19,7 @@ export function IncomeHero({ user, lhrTier }: { user?: PlatformUser; lhrTier: nu
   const totalClaimable = user
     ? Number(
         formatUnits(
-          user.workingIncomePending +
-            user.leaderIncomePending +
-            user.pendingDirectBonusAvailable +
-            user.pendingLeaderContestRewards +
-            user.pendingContestRewards,
+          user.workingIncomePending + user.pendingDirectBonusAvailable,
           18
         )
       ) +

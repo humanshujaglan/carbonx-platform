@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { formatUnits, parseUnits } from "viem";
-import { CardReceive, Cup, Flash, Profile2User, SecuritySafe, Share, Timer, TrendUp, Wallet3 } from "iconsax-react";
+import { CardReceive, Flash, Profile2User, SecuritySafe, Share, TrendUp, Wallet3 } from "iconsax-react";
 import { platformAbi } from "@/lib/abi";
 import { formatWorkingCapHeadroom, usd, money } from "@/lib/format";
 import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
@@ -11,9 +11,10 @@ import { useLiveIncomeStreams } from "./incomes-dashboard";
 import { InfoSheet, SheetBlock } from "./info-sheet";
 import { Notice, Row, Spinner, useTx } from "./ui";
 import { VestingStreams } from "./vesting-streams";
+import { ReinvestPanel } from "./reinvest-panel";
 import { useWallet } from "./wallet";
 
-type Mode = "claim" | "withdraw";
+type Mode = "claim" | "withdraw" | "reinvest";
 
 type Item = {
   id: string;
@@ -65,8 +66,6 @@ export function WithdrawDashboard({
   const claimItems: Item[] = [
     { id: "direct", icon: Profile2User, name: "Direct Income", amount: user ? toUsd(user.pendingDirectBonusAvailable) : 0, note: "Goes to your working balance", label: "Claiming Direct Income...", call: { fn: "accrueUserROI", args: account ? [account] : [] } },
     { id: "referral", icon: Share, name: "Referral Income", amount: user ? toUsd(user.levelIncomeHarvestable) : 0, note: "Goes to your working balance", label: "Claiming Level Income...", call: { fn: "harvestLevelIncome" } },
-    { id: "prize", icon: Cup, name: "Leader Prize Contest", amount: user ? toUsd(user.pendingContestRewards) : 0, note: "Goes to your working balance", label: "Claiming Contest Income...", call: { fn: "sweepContestRewards", args: [150n] } },
-    { id: "daily", icon: Timer, name: "Daily Contest", amount: user ? toUsd(user.pendingLeaderContestRewards) : 0, note: "Goes to your working balance", label: "Claiming Leader Contest Income...", call: { fn: "sweepLeaderContestRewards", args: [50n] } },
     { id: "pool", icon: SecuritySafe, name: "Reward Pool", amount: toUsd(poolWins.reduce((s, w) => s + w.amount, 0n)), note: "Goes to your working balance", label: "Claiming Reward Pool...", call: { fn: "claimRewardPool" } },
   ];
 
@@ -74,7 +73,6 @@ export function WithdrawDashboard({
   const payoutItems: Item[] = [
     { id: "roi", icon: TrendUp, name: "Daily ROI", amount: liveRoi + liveLockedRoi, claimable: settledRoi, note: "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming ROI Income...", call: { fn: "withdrawROI" } },
     { id: "booster", icon: Flash, name: "Booster Income", amount: liveBooster, claimable: settledBooster, note: "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Booster Income...", call: { fn: "withdrawBooster" } },
-    { id: "leader", icon: Profile2User, name: "Leader Income", amount: user ? toUsd(user.leaderIncomePending + user.pendingLeaderBonusAvailable) : 0, note: "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Leader Income...", call: { fn: "withdrawLeaderIncome" } },
     { id: "rankpay", icon: CardReceive, name: "Rank Income", amount: liveRank, claimable: settledRank, note: "Weekly salary, unlocked then paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Rank Income...", call: { fn: "withdrawRankIncome" } },
   ];
 
@@ -174,11 +172,11 @@ export function WithdrawDashboard({
   const infoSheet = (
     <InfoSheet title="Claim and withdraw">
             <p>
-              Some incomes are paid straight out when you withdraw them: Daily ROI, Booster and Leader Income. Others
-              are claimed first and land in your working balance or rank balance, and you withdraw them after that.
+              Some incomes are paid straight out when you withdraw them: Daily ROI, Booster and Rank Income. Others
+              are claimed first and land in your working balance, and you withdraw them after that.
             </p>
             <SheetBlock title="Claim first">
-              <p>Direct Income, Referral Income, Leader Prize Contest, Daily Contest and Reward Pool. Rank Income on the Claim tab unlocks your weekly rank salary and pays it out in one go, so you sign two transactions.</p>
+              <p>Direct Income, Referral Income and Reward Pool. Rank Income on the Claim tab unlocks your weekly rank salary and pays it out in one go, so you sign two transactions.</p>
             </SheetBlock>
             <SheetBlock title="Withdraw">
               <dl>
@@ -187,7 +185,7 @@ export function WithdrawDashboard({
                 <Row label="Minimum" value={`$${MIN_WITHDRAWAL_USD}`} />
               </dl>
             </SheetBlock>
-            <p>Every withdrawal is paid in CARB at the current price, with a 5% deduction (2.5% burned, 2.5% to the reward pools).</p>
+            <p>Every withdrawal is paid in CARB at the current price, with a 5% deduction (2.5% to the admin wallet, 2.5% to the Neon reward pool). Working-balance withdrawals use the deduction of the payout time you pick, which includes that 5%.</p>
     </InfoSheet>
   );
 
@@ -232,8 +230,8 @@ export function WithdrawDashboard({
       {tx.result && <Notice tone={tx.result.tone}>{tx.result.text}</Notice>}
 
       {/* Claim first, then withdraw */}
-      <div className="grid grid-cols-2 gap-2">
-        {(["claim", "withdraw"] as const).map((m) => (
+      <div className="grid grid-cols-3 gap-2">
+        {(["claim", "withdraw", "reinvest"] as const).map((m) => (
           <button
             key={m}
             type="button"
@@ -245,7 +243,7 @@ export function WithdrawDashboard({
               mode === m ? "btn btn-primary !rounded-2xl !py-3" : "bg-[#1b1f26] text-[#b9c2bc] hover:text-white"
             }`}
           >
-            {m === "claim" ? "Claim" : "Withdraw"}
+            {m === "claim" ? "Claim" : m === "withdraw" ? "Withdraw" : "Reinvest"}
           </button>
         ))}
       </div>
@@ -354,6 +352,8 @@ export function WithdrawDashboard({
         </button>
       </section>
       )}
+
+      {mode === "reinvest" && <ReinvestPanel user={user} addresses={addresses} market={market} onDone={onDone} />}
 
       {mode === "withdraw" && (
         <VestingStreams account={account ?? undefined} refreshKey={user} busy={tx.busy} onClaim={claimStream} />

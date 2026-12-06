@@ -46,7 +46,7 @@ const connectors = connectorsForWallets(
 export const wagmiConfig = createConfig({
   connectors,
   chains: chain.id === bsc.id ? [bsc, bscTestnet, anvil] : [bscTestnet, bsc, anvil],
-  // The active chain (NEXT_PUBLIC_CHAIN_ID) uses NEXT_PUBLIC_RPC_URL; the others use public defaults.
+  // BSC mainnet (the active chain) uses rpcUrl from lib/config; the others use public defaults.
   transports: {
     [bscTestnet.id]: http(
       chain.id === bscTestnet.id ? rpcUrl : "https://data-seed-prebsc-1-s1.bnbchain.org:8545"

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { formatUnits } from "viem";
-import { BOOSTER_TIERS, BOOSTER_WINDOW_DAYS, DAY_SECONDS, boosterShare, cycleMaxBps } from "@/lib/roi";
+import { BOOSTER_SLOT_BPS, BOOSTER_TIERS, BOOSTER_WINDOW_DAYS, DAY_SECONDS, boosterShare, cycleMaxBps } from "@/lib/roi";
 import type { PlatformUser } from "@/lib/platform";
 import { money } from "@/lib/format";
 
@@ -37,11 +37,12 @@ export function BoosterTiersCard({ user, lhrTier = 0 }: { user?: PlatformUser; l
     return { ...t, span, progress };
   }).reverse();
 
-  // Extra monthly ROI the booster adds on top of the package's own monthly ROI (share of the flexible schedule)
+  // Extra monthly ROI the booster adds on top of the package's own monthly ROI (share of the booster's 10% schedule)
   const flexMonthlyPct = cycleMaxBps(lhrTier) / 100;
+  const boosterMonthlyPct = cycleMaxBps(lhrTier, BOOSTER_SLOT_BPS) / 100;
   const message = (t: number): ReactNode => (
     <>
-      {+flexMonthlyPct.toFixed(2)}% + <span className="text-neon">{+(boosterShare(t) * flexMonthlyPct).toFixed(2)}%</span> extra now
+      {+flexMonthlyPct.toFixed(2)}% + <span className="text-neon">{+(boosterShare(t) * boosterMonthlyPct).toFixed(2)}%</span> extra now
     </>
   );
   const boost: [string, ReactNode] =

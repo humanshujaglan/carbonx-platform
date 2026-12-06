@@ -9,7 +9,7 @@ import { erc20Abi, platformAbi } from "@/lib/abi";
 import { packageRates } from "@/lib/roi";
 import { LOCK_DETAILS, LockType, MIN_DEPOSIT_USDT, MAX_DEPOSIT_USDT } from "@/lib/config";
 import { usd } from "@/lib/format";
-import { parseLeaderCodeInput, type PlatformAddresses, type PlatformUser } from "@/lib/platform";
+import { type PlatformAddresses, type PlatformUser } from "@/lib/platform";
 import { CardHeader, Notice, Pill, Spinner, useTx } from "./ui";
 import { useWallet } from "./wallet";
 
@@ -30,7 +30,6 @@ export function RegisterCard({
   const tx = useTx(onDone);
 
   const [sponsorInput, setSponsorInput] = useState<string>("");
-  const [leaderCodeInput, setLeaderCodeInput] = useState<string>("0");
   const [amountStr, setAmountStr] = useState<string>("1000");
   const [selectedLock, setSelectedLock] = useState<LockType>(LockType.LOCKED_100);
 
@@ -41,10 +40,6 @@ export function RegisterCard({
       const ref = urlParams.get("ref");
       if (ref && isAddress(ref)) {
         setSponsorInput(ref);
-      }
-      const leader = urlParams.get("leader");
-      if (leader && /^\d+$/.test(leader)) {
-        setLeaderCodeInput(leader);
       }
     }
   }, []);
@@ -91,7 +86,6 @@ export function RegisterCard({
 
   async function handleRegister() {
     if (!addresses || !account || !resolvedSponsor || isBelowMin || isAboveMax) return;
-    const leaderCodeNum = parseLeaderCodeInput(leaderCodeInput);
 
     await tx.run(
       "Registering on platform...",
@@ -100,7 +94,7 @@ export function RegisterCard({
           address: addresses.platform,
           abi: platformAbi,
           functionName: "register",
-          args: [resolvedSponsor, leaderCodeNum, depositUsdt, selectedLock],
+          args: [resolvedSponsor, depositUsdt, selectedLock],
         });
       },
       (hash) => <span>Registration successful! Welcome to CarbonX Platform.</span>
@@ -139,21 +133,6 @@ export function RegisterCard({
           placeholder="0x... (leave empty for Top ID)"
           value={sponsorInput}
           onChange={(e) => setSponsorInput(e.target.value.trim())}
-          className="well w-full px-4 py-3 text-xs text-text outline-none transition focus:border-neon/50"
-        />
-      </div>
-
-      {/* Leader Code (Optional) */}
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="leader-input" className="label text-muted">
-          Leader Code (Optional)
-        </label>
-        <input
-          id="leader-input"
-          type="number"
-          min="0"
-          value={leaderCodeInput === "0" ? "" : leaderCodeInput}
-          onChange={(e) => setLeaderCodeInput(e.target.value || "0")}
           className="well w-full px-4 py-3 text-xs text-text outline-none transition focus:border-neon/50"
         />
       </div>

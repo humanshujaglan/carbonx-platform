@@ -2,7 +2,7 @@ import { parseAbi } from "viem";
 
 export const platformAbi = parseAbi([
   // Core user functions
-  "function register(address _sponsor, uint256 _leaderCode, uint256 amountUSDT, uint8 lockType)",
+  "function register(address _sponsor, uint256 amountUSDT, uint8 lockType)",
   "function invest(uint256 amountUSDT, uint8 lockType)",
   "function convertToFiftyFifty(uint256 positionId)",
   "function withdrawROI()",
@@ -11,27 +11,27 @@ export const platformAbi = parseAbi([
   "function rankIncomePending(address user) view returns (uint256)",
   "function rankIncomeWithdrawn(address user) view returns (uint256)",
   "function earnEngine() view returns (address)",
-  "function getContestDay(uint256 dayId) view returns (bool isSLTriggered, uint256 dayHighPrice, uint256 dailyDepositVolume, uint256 top10Count, address[10] top10Uplines, uint256[10] top10Volumes)",
   "function claimRewardPool(uint8 poolType, uint256 cycleId)",
   "function withdrawBooster()",
   "function withdrawWorkingIncome(uint256 amountUSDT, uint8 vestingOption)",
   "function harvestLevelIncome()",
   "function harvestTopIdDownlinesBatch(address[] downlines) returns (uint256)",
-  "function claimTopIdZeroPartnerPool(uint256 monthId)",
-  "function withdrawLeaderIncome()",
   "function withdrawRankIncome()",
   "function claimWeeklySalaryBonus()",
   "function claimVesting(uint256 scheduleId)",
-  "function claimContestReward(uint256 dayId)",
-  "function sweepContestRewards(uint256 maxDays)",
-  "function claimLeaderContestReward(uint256 dayId)",
-  "function sweepLeaderContestRewards(uint256 maxDays)",
-  "function checkLeaderCode()",
   "function accrueUserROI(address user) returns (uint256)",
+  // Reinvest: send income to the reinvest balance (no fee), then invest the whole balance as one reinvest package
+  "function sendRoiToReinvest()",
+  "function sendBoosterToReinvest()",
+  "function sendWorkingIncomeToReinvest(uint256 amountUSDT)",
+  "function sendRankIncomeToReinvest()",
+  "function reinvest() returns (uint256 posId, uint256 amountUSDT)",
+  "function reinvestBalance(address user) view returns (uint256)",
+  "function MIN_DEPOSIT() view returns (uint256)",
 
   // View methods from PlatformContract and PlatformView delegate
   "struct Position { uint256 id; address user; uint256 initialPrincipal; uint256 createdAt; uint256 lastUpdateTime; uint8 lockType; uint256 lockedAt; uint256 roiAccrued; uint256 roiWithdrawn; uint256 flexRoiAccrued; uint256 lockRoiAccrued; bool active; bool cappedOut; uint256 lockLevelLastUpdate; }",
-  "struct User { address sponsor; uint256 registrationTime; uint256 firstDepositTime; uint256 totalPersonalDeposit; uint256 totalActiveDeposit; uint256 totalDirectBusiness; uint256 totalTeamBusiness; uint256 activeDirectCount; uint256 boosterTier; uint256 boosterFirstPackageAmount; uint256 boosterAccrued; bool boosterCapReached; uint256 currentRank; address usedLeader; uint256 roiCycleStartTime; uint256 workingIncomePending; uint256 workingIncomeWithdrawn; uint256 roiIncomePending; uint256 roiIncomeWithdrawn; uint256 boosterIncomePending; uint256 boosterIncomeWithdrawn; uint256 leaderIncomePending; uint256 leaderIncomeWithdrawn; uint256 workingCapConsumed; uint256 lastWithdrawalTime; uint256 hourlyWithdrawnAmount; uint256 hourlyWithdrawalResetTime; uint256[] positionIds; }",
+  "struct User { address sponsor; uint256 registrationTime; uint256 firstDepositTime; uint256 totalPersonalDeposit; uint256 totalActiveDeposit; uint256 totalDirectBusiness; uint256 totalTeamBusiness; uint256 activeDirectCount; uint256 boosterTier; uint256 boosterFirstPackageAmount; uint256 boosterAccrued; bool boosterCapReached; uint256 currentRank; uint256 roiCycleStartTime; uint256 workingIncomePending; uint256 workingIncomeWithdrawn; uint256 roiIncomePending; uint256 roiIncomeWithdrawn; uint256 boosterIncomePending; uint256 boosterIncomeWithdrawn; uint256 workingCapConsumed; uint256 lastWithdrawalTime; uint256 hourlyWithdrawnAmount; uint256 hourlyWithdrawalResetTime; uint256[] positionIds; }",
   "struct VestingSchedule { uint256 id; address user; uint256 grossAmount; uint256 netAmount; uint256 claimedAmount; uint256 startTime; uint256 duration; bool completed; }",
 
   "function getUser(address user) view returns (User)",
@@ -41,19 +41,16 @@ export const platformAbi = parseAbi([
   "function getDirectDownlines(address sponsor) view returns (address[])",
   "function getLegBusiness(address user) view returns (uint256 powerLeg, uint256 weakerLeg)",
   "function getActiveLegBusiness(address user) view returns (uint256 powerLeg, uint256 weakerLeg)",
-  "function getFirstTopUpLegBusiness(address user) view returns (uint256 powerLeg, uint256 weakerLeg)",
   "function getUserVestingIds(address user) view returns (uint256[])",
   "function getVestingSchedule(uint256 vId) view returns (VestingSchedule)",
   "function getPendingDirectBonus(address user) view returns (uint256 availableToUnlock, uint256 pendingLocked)",
   "function getPendingDirectBonusCount(address user) view returns (uint256)",
   "function getPendingDirectBonusItem(address user, uint256 index) view returns (uint256 amount, uint256 unlockTime, bool claimed)",
-  "function getPendingLeaderBonus(address user) view returns (uint256 availableToUnlock, uint256 pendingLocked)",
   "function getUserWorkingCapHeadroom(address user) view returns (uint256)",
   "function getUserPersonalDeposit(address user) view returns (uint256)",
   "function getUserActiveDeposit(address user) view returns (uint256)",
   "function getUserActiveDirectBusiness(address user) view returns (uint256)",
   "function getUserCurrentRank(address user) view returns (uint256)",
-  "function leaderCodeOf(address user) view returns (uint256)",
   "function getActiveLhrTier() view returns (uint8)",
   "function topId() view returns (address)",
   "function totalPlatformActiveDeposit() view returns (uint256)",
@@ -65,15 +62,8 @@ export const platformAbi = parseAbi([
   "function treasuryWallet() view returns (address)",
   "function payoutEngine() view returns (address)",
   "function getCurrentMonth() view returns (uint256)",
-  "function requestTopIdPartner()",
-  "function claimTopIdPartnerPool(uint256 monthId)",
   "function deploymentStartTime() view returns (uint256)",
   "function getTotalActuarialLiabilities() view returns (uint256)",
-  "function getPendingLeaderContestRewards(address user) view returns (uint256)",
-  "function getLeaderContestDay(uint256 dayId) view returns (uint256 poolAmount, uint256 netBusinessVolume, uint256 totalTop50Volume, uint32 top50Count, address[50] top50Leaders, uint256[50] top50Volumes, bool isDayFinalized)",
-  "function isLeaderContestClaimed(uint256 dayId, address user) view returns (bool)",
-  "function isContestClaimed(uint256 dayId, address user) view returns (bool)",
-  "function getPendingContestRewards(address user) view returns (uint256)",
   "function positionLastAccruedCycleBps(uint256 posId) view returns (uint256)",
   "function positionCompletedCycles(uint256 posId) view returns (uint256)",
   "function userBoosterLastAccruedCycleBps(address user) view returns (uint256)",
@@ -82,7 +72,7 @@ export const platformAbi = parseAbi([
   "function topIdLastCompoundedTime() view returns (uint256)",
 
   // Events
-  "event Registered(address indexed user, address indexed sponsor, uint256 leaderCodeUsed)",
+  "event Registered(address indexed user, address indexed sponsor)",
   "event InvestmentCreated(uint256 indexed positionId, address indexed user, uint256 amountUSDT, uint8 lockType)",
   "event ROIWithdrawn(address indexed user, uint256 grossUSDT, uint256 adminFeeUSDT, uint256 poolFeeUSDT, uint256 netTokensMinted, uint256 surplusRetained)",
   "event BoosterIncomeAccrued(address indexed user, uint256 amount)",
@@ -93,12 +83,8 @@ export const platformAbi = parseAbi([
 export const payoutPoolsAbi = parseAbi([
   "function accumulatedPoolBalance() view returns (uint256)",
   "function neonPoolBalance() view returns (uint256)",
-  "function hydraPoolBalance() view returns (uint256)",
-  "function genosisPoolBalance() view returns (uint256)",
   "function totalRewardPoolLiabilities() view returns (uint256)",
   "function neonCycleId() view returns (uint256)",
-  "function hydraCycleId() view returns (uint256)",
-  "function genosisCycleId() view returns (uint256)",
   "function getPoolWinners(uint8 poolType, uint256 cycleId) view returns (address[])",
   "function poolClaimed(uint8 poolType, uint256 cycleId, address user) view returns (bool)",
   "function poolRewardPerWinner(uint8 poolType, uint256 cycleId) view returns (uint256)",
@@ -110,16 +96,16 @@ export const harvestPreviewAbi = parseAbi([
   "function harvestLevelIncome() returns (uint256 grossAmount, uint256 approvedAmount, uint256 burnedAmount)",
 ]);
 
-/** Highest CARB price seen by the contest logic (`globalATHPrice`). */
+/** Live flexible ROI schedule (owner-editable slots, one set per LHR tier). */
 export const earnEngineAbi = parseAbi([
-  "function globalATHPrice() view returns (uint256)",
-  "function dailyLeaderDepositTreasuryCut(uint256 dayId) view returns (uint256)",
+  "function getRoiSlots(uint8 tier) view returns (uint16[6] slots)",
 ]);
 
 /** Rank salary streams live on the team engine (`platform.teamEngine()`). */
 export const teamEngineAbi = parseAbi([
   "function monthlyNewBusiness(uint256 monthId, address user) view returns (uint256)",
-  "function getClaimableWeeklySalaryBonus(address user) view returns (uint256 totalClaimableUSDT, uint256[20] claimableWeeksPerRank, uint256[20] remainingWeeksPerRank)",
+  "function getClaimableWeeklySalaryBonus(address user) view returns (uint256 totalClaimableUSDT, uint256[] claimableWeeksPerRank, uint256[] remainingWeeksPerRank)",
+  "function rankCount() view returns (uint256)",
   "function getUserRankStream(address user, uint256 rank) view returns (uint128 weeklyPayout, uint256 startTime, uint256 durationWeeks, uint256 weeksClaimed, uint256 totalClaimedAmount, uint256 remainingWeeks)",
   // Rank activation conditions, set by the contract owner and read live (never hardcode them)
   "function rankSalaryConfigs(uint256 rank) view returns (uint128 teamBusinessRequired, uint128 selfStakeRequired, uint16 durationWeeks, uint16 rewardPercentageBps)",
@@ -129,24 +115,8 @@ export const teamEngineAbi = parseAbi([
   "function sponsorSettledForfeitCheckpoint(address sponsor, address downline) view returns (uint256)",
 ]);
 
-/** Top ID partner pool ledger on the payout engine (`platform.payoutEngine()`). */
-export const partnerPoolAbi = parseAbi([
-  "function topIdPartners(address partner) view returns (address partnerAddress, uint256 approvedAt, bool active)",
-  "function partnerRequestStatus(address candidate) view returns (uint8)",
-  "function activeTopIdPartnerCount() view returns (uint256)",
-  "function getActiveTopIdPartners() view returns (address[])",
-  "function monthlyTopIdPartnerPool(uint256 monthId) view returns (uint256)",
-  "function initialMonthlyTopIdPartnerPool(uint256 monthId) view returns (uint256)",
-  "function initialTotalPartnersBiz(uint256 monthId) view returns (uint256)",
-  "function monthlyPartnerClaimed(uint256 monthId, address partner) view returns (bool)",
-]);
-
 export const lhrEngineAbi = parseAbi([
   "function buybackPoolUSDT() view returns (uint256)",
-]);
-
-export const liquidityFarmingAbi = parseAbi([
-  "function totalActiveFarmingPrincipal() view returns (uint256)",
 ]);
 
 export const tokenContractAbi = parseAbi([
@@ -165,7 +135,6 @@ export const tokenContractAbi = parseAbi([
   "function dexPair() view returns (address)",
   "function dexRouter() view returns (address)",
   "function platformContract() view returns (address)",
-  "function liquidityFarmingContract() view returns (address)",
   "function lhrEngine() view returns (address)",
   "function platformDexRouter() view returns (address)",
   "function twapOracle() view returns (address)",

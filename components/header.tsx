@@ -21,8 +21,7 @@ export type NavTab =
   | "incomes"
   | "withdraw"
   | "sell"
-  | "team"
-  | "partner";
+  | "team";
 
 export function Header({
   activeTab,

@@ -5,6 +5,7 @@ import {
   CYCLE_SECONDS,
   FLEX_SLOT_BPS,
   SLOT_DAYS,
+  cycleMaxBps,
   cyclePosition,
 } from "@/lib/roi";
 import { LockType } from "@/lib/config";
@@ -14,8 +15,6 @@ import type { PlatformUser } from "@/lib/platform";
 const MAX_BAR_PX = 120;
 // Zero-rate slots still get a visible bar.
 const MIN_BAR_PX = 36;
-// Tallest daily rate across every LHR tier, so bar height shifts when the tier changes.
-const MAX_BPS = Math.max(...FLEX_SLOT_BPS.flat());
 // Bars fade out towards the bottom.
 const FADE_MASK = "linear-gradient(to bottom, #000 35%, transparent 100%)";
 
@@ -36,8 +35,12 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
     return () => clearInterval(id);
   }, []);
 
+  // FLEX_SLOT_BPS is the live on-chain schedule (owner-editable), refreshed on every data load
   const tier = Math.min(Math.max(Math.trunc(lhrTier) || 0, 0), FLEX_SLOT_BPS.length - 1);
   const rates = FLEX_SLOT_BPS[tier];
+  // Tallest daily rate across every LHR tier, so bar height shifts when the tier changes.
+  const maxBps = Math.max(1, ...FLEX_SLOT_BPS.flat());
+  const cyclePct = cycleMaxBps(tier) / 100;
   const cycleStartTime = user?.roiCycleStartTime || user?.registrationTime || 0;
   const elapsed = cycleStartTime ? Math.max(0, now - cycleStartTime) : 0;
   const { day: earnedDays, slot: currentSlot } = cyclePosition(elapsed % CYCLE_SECONDS);
@@ -47,9 +50,12 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
 
   const dailyPct = rates[currentSlot] / 100;
 
-  // The flexible schedule only applies to flexible packages (the flexible half of a 50/50 hybrid counts)
+  // The flexible schedule applies to flexible and reinvest packages (the flexible half of a 50/50 hybrid counts)
   const hasFlexible = !!user?.positions.some(
-    (p) => p.active && !p.isCapped && (p.lockType === LockType.FLEXIBLE || p.lockType === LockType.LOCKED_50)
+    (p) =>
+      p.active &&
+      !p.isCapped &&
+      (p.lockType === LockType.FLEXIBLE || p.lockType === LockType.REINVEST || p.lockType === LockType.LOCKED_50)
   );
   if (!hasFlexible) return null;
 
@@ -59,16 +65,19 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
         <h3 className="text-sm font-medium text-text">ROI This Month</h3>
         <span className="text-xs font-medium text-white">{dailyPct.toFixed(2)}%/day</span>
       </div>
-      {cycleEnd > 0 && (
-        <p className="-mt-2 text-xs text-muted">
-          Cycle ends on <span className="text-white">{date(cycleEnd)}</span>
-        </p>
-      )}
+      <p className="-mt-2 text-xs text-muted">
+        <span className="text-white">{cyclePct.toFixed(2)}%</span> per 30-day cycle
+        {cycleEnd > 0 && (
+          <>
+            {" "}· ends on <span className="text-white">{date(cycleEnd)}</span>
+          </>
+        )}
+      </p>
 
       <div className="mx-auto w-full max-w-[520px] pt-2">
         <div className="grid grid-cols-6 items-end gap-[3px]">
           {rates.map((bps, slot) => {
-            const height = Math.round(MIN_BAR_PX + (bps / MAX_BPS) * (MAX_BAR_PX - MIN_BAR_PX));
+            const height = Math.round(MIN_BAR_PX + (bps / maxBps) * (MAX_BAR_PX - MIN_BAR_PX));
             const [from, to] = SLOT_GRADIENTS[slot];
             const firstDay = slot * SLOT_DAYS;
             return (

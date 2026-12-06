@@ -13,7 +13,7 @@ import { useWallet } from "./wallet";
 
 const PRESET_AMOUNTS = [10, 100, 500, 1000, 5000];
 const PLANS = [LockType.FLEXIBLE, LockType.LOCKED_100, LockType.LOCKED_50] as const;
-const PLAN_LABEL: Record<LockType, string> = {
+const PLAN_LABEL: Record<(typeof PLANS)[number], string> = {
   [LockType.FLEXIBLE]: "Flexible",
   [LockType.LOCKED_100]: "Locked",
   [LockType.LOCKED_50]: "50/50",

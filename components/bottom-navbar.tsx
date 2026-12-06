@@ -5,7 +5,6 @@ import { motion } from "framer-motion";
 import {
   ArrowSwapHorizontal,
   CardReceive,
-  Crown1,
   Home2,
   People,
   TrendUp,
@@ -18,20 +17,16 @@ const TABS = [
   { id: "withdraw" as const, name: "Withdraw", icon: CardReceive },
   { id: "sell" as const, name: "Sell", icon: ArrowSwapHorizontal },
   { id: "team" as const, name: "Team", icon: People },
-  { id: "partner" as const, name: "Partner", icon: Crown1 },
 ];
 
 export function BottomNavbar({
   activeTab,
   onTabChange,
-  showPartner = false,
 }: {
   activeTab: NavTab;
   onTabChange: (tab: NavTab) => void;
-  /** Only active Top ID partners get the Partner tab. */
-  showPartner?: boolean;
 }) {
-  const tabs = TABS.filter((t) => t.id !== "partner" || showPartner);
+  const tabs = TABS;
   const navRef = useRef<HTMLElement>(null);
   const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
