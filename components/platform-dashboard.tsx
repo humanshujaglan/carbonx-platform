@@ -22,7 +22,7 @@ import { IncomeHero } from "./income-hero";
 import { WithdrawDashboard } from "./withdraw-dashboard";
 import { SellPage } from "./sell-page";
 import { InvestCard } from "./invest-card";
-import { MarketRibbon } from "./market-ribbon";
+// import { MarketRibbon } from "./market-ribbon";
 import { PackagesList } from "./packages-list";
 import { RegisterCard } from "./register-card";
 import { BoosterTiersCard } from "./booster-tiers-card";
@@ -246,8 +246,8 @@ export function PlatformDashboard({ initialTab = "dashboard" }: { initialTab?: N
 
           <CappingCard user={user ?? undefined} lhrTier={market.lhrTier} />
 
-          {/* Protocol & Market Overview */}
-          <MarketRibbon market={market} addresses={addresses} />
+          {/* Protocol & Market Overview (hidden for now)
+          <MarketRibbon market={market} addresses={addresses} /> */}
         </div>
       )}
 
