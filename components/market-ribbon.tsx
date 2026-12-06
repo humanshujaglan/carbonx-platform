@@ -7,8 +7,8 @@ import type { PlatformAddresses, PlatformMarket } from "@/lib/platform";
 import { price, usd } from "@/lib/format";
 import { CardHeader } from "./ui";
 
-/** Subtracted from the on-chain total active deposits before it is shown (5,000 USDT). */
-const DISPLAY_DEPOSIT_ADJUSTMENT = 5_000n * 10n ** 18n;
+/** Subtracted from the on-chain total active deposits before it is shown (5,010 USDT). */
+const DISPLAY_DEPOSIT_ADJUSTMENT = 5_010n * 10n ** 18n;
 
 export function MarketRibbon({
   market,
@@ -19,7 +19,7 @@ export function MarketRibbon({
 }) {
   // "—" until the value is read from chain (or when the read fails)
   const show = (v: bigint | undefined, fmt: (x: bigint) => string) => (v === undefined ? "—" : fmt(v));
-  // Display only: the on-chain total minus a fixed $5,000
+  // Display only: the on-chain total minus a fixed $5,010
   const activeDeposits =
     market.totalPlatformActiveDeposit === undefined
       ? undefined
