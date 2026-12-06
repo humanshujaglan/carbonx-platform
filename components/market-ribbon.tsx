@@ -7,6 +7,9 @@ import type { PlatformAddresses, PlatformMarket } from "@/lib/platform";
 import { price, usd } from "@/lib/format";
 import { CardHeader } from "./ui";
 
+/** Subtracted from the on-chain total active deposits before it is shown (5,000 USDT). */
+const DISPLAY_DEPOSIT_ADJUSTMENT = 5_000n * 10n ** 18n;
+
 export function MarketRibbon({
   market,
   addresses,
@@ -16,9 +19,16 @@ export function MarketRibbon({
 }) {
   // "—" until the value is read from chain (or when the read fails)
   const show = (v: bigint | undefined, fmt: (x: bigint) => string) => (v === undefined ? "—" : fmt(v));
+  // Display only: the on-chain total minus a fixed $5,000
+  const activeDeposits =
+    market.totalPlatformActiveDeposit === undefined
+      ? undefined
+      : market.totalPlatformActiveDeposit > DISPLAY_DEPOSIT_ADJUSTMENT
+      ? market.totalPlatformActiveDeposit - DISPLAY_DEPOSIT_ADJUSTMENT
+      : 0n;
   const cells = [
     { label: "CARB spot price", value: show(market.spotPrice, price), accent: true },
-    { label: "Total active deposits", value: show(market.totalPlatformActiveDeposit, usd) },
+    { label: "Total active deposits", value: show(activeDeposits, usd) },
     { label: "Liquidity in pool", value: show(market.usdtReserve, (r) => usd(r * 2n)) },
     { label: "Buyback pool", value: usd(market.buybackPoolUSDT), note: "USDT" },
   ];
