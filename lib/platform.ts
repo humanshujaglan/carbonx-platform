@@ -413,7 +413,9 @@ export async function fetchPlatformData(account?: Address): Promise<{
         publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "previewLevelIncome", args: [acct] }),
         publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelClaimCursor", args: [acct] }),
       ]);
-      return { breakdown: { perLevel: [...preview[0]], unlockedLevels: Number(preview[1]) }, inProgress: cursor > 0n };
+      // A sponsor whose working cap is full returns early and keeps the old cursor: nothing is left to continue then
+      const headroom = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n);
+      return { breakdown: { perLevel: [...preview[0]], unlockedLevels: Number(preview[1]) }, inProgress: cursor > 0n && headroom > 0n };
     } catch {
       return { breakdown: { perLevel: [], unlockedLevels: 0 }, inProgress: false };
     }
