@@ -120,6 +120,10 @@ export type PlatformUser = {
   levelIncomeHarvestable: bigint;
   /** Lifetime level income: what is already settled into the working balance plus what a harvest would add now. */
   levelIncomeEarned: bigint;
+  /** Pending level income per level (index 0 = L1) and how many levels this user has unlocked. */
+  levelBreakdown: { perLevel: bigint[]; unlockedLevels: number };
+  /** True when the last claim stopped early (large team): claim again to continue. */
+  levelClaimInProgress: boolean;
   /** Neon reward pool cycles this user won and has not claimed yet (poolType 1 is the only pool). */
   rewardPoolWins: { poolType: 1; cycleId: bigint; amount: bigint }[];
   /** Every reward pool win in the cycles looked at, claimed or not. */
@@ -267,7 +271,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
       const currentRank = Number(u.currentRank);
 
       // Positions, downlines, pool wins, level income and rank salary only need `u`, so they run together
-      const [positions, directs, poolWins, levelIncomeHarvestable, rankSalary, rankRequirement, directIncomeEarned, levelIncomeSettled] = await Promise.all([
+      const [positions, directs, poolWins, levelIncomeHarvestable, rankSalary, rankRequirement, directIncomeEarned, levelIncomeSettled, levelState] = await Promise.all([
         Promise.all(
           (u.positionIds ?? []).map(async (posId): Promise<EnhancedPosition> => {
             try {
@@ -335,6 +339,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         loadRankRequirement(targetRank(currentRank)),
         loadDirectIncome(acct),
         loadLevelIncomeSettled(acct),
+        loadLevelState(acct),
       ]);
 
       return {
@@ -375,6 +380,8 @@ export async function fetchPlatformData(account?: Address): Promise<{
         roiBonusAnchorTime: Number(roiBonusAnchor),
         levelIncomeHarvestable,
         levelIncomeEarned: levelIncomeSettled + levelIncomeHarvestable,
+        levelBreakdown: levelState.breakdown,
+        levelClaimInProgress: levelState.inProgress,
         rewardPoolWins: poolWins.filter((w) => !w.claimed),
         rewardPoolEarned: poolWins.reduce((s, w) => s + w.amount, 0n),
         rankSalary,
@@ -398,6 +405,20 @@ export async function fetchPlatformData(account?: Address): Promise<{
   // (PlatformTeamSettlement._settleDirectDownlineWithTier). It is credited to the working balance automatically
   // whenever the direct's ROI accrues, so the harvest preview alone is usually $0.
   // ponytail: assumes the full 10% was credited; a sponsor at the working cap gets less, so this can read high then
+  // Per-level pending amounts and claim progress live on the team engine; an older engine without them just reads as empty
+  async function loadLevelState(acct: Address): Promise<{ breakdown: { perLevel: bigint[]; unlockedLevels: number }; inProgress: boolean }> {
+    try {
+      const teamEngine = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "teamEngine" });
+      const [preview, cursor] = await Promise.all([
+        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "previewLevelIncome", args: [acct] }),
+        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelClaimCursor", args: [acct] }),
+      ]);
+      return { breakdown: { perLevel: [...preview[0]], unlockedLevels: Number(preview[1]) }, inProgress: cursor > 0n };
+    } catch {
+      return { breakdown: { perLevel: [], unlockedLevels: 0 }, inProgress: false };
+    }
+  }
+
   async function loadLevelIncomeSettled(acct: Address): Promise<bigint> {
     try {
       const [teamEngine, directs] = await Promise.all([

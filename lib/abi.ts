@@ -115,6 +115,9 @@ export const teamEngineAbi = parseAbi([
   // Level income settled per direct: downline ROI basis already paid on, and the forfeited part of it
   "function sponsorSettledYieldCheckpoint(address sponsor, address downline) view returns (uint256)",
   "function sponsorSettledForfeitCheckpoint(address sponsor, address downline) view returns (uint256)",
+  // Level income is settled from live yield: no downline accrual needed. Cursor > 0 means a claim stopped early and must be repeated
+  "function previewLevelIncome(address sponsor) view returns (uint256[] perLevel, uint256 unlockedLevels)",
+  "function levelClaimCursor(address user) view returns (uint256)",
 ]);
 
 export const lhrEngineAbi = parseAbi([

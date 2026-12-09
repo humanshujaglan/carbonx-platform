@@ -185,17 +185,32 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                   <InfoSheet title="Level Income">
                     <p>
                       Income from your team on a fixed 15% per 30 days basis of each downline package: Level 1 10%,
-                      Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. It is credited to your working balance
-                      whenever your downlines&apos; ROI is accrued, stops when a package caps out, and pauses while the
-                      liquidity tier is Rescue.
+                      Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. Level N unlocks with N direct sponsors
+                      holding $100 or more. It is worked out live from time, so your downline does not need to do
+                      anything: claim it from the Withdraw page and every unlocked level is paid to your working
+                      balance. It stops when a package caps out and pauses while the liquidity tier is Rescue.
                     </p>
                     <SheetBlock title="Your team">
                       <dl>
                         <Row label="Active direct sponsors" value={`${user?.activeDirectCount ?? 0}`} />
                         <Row label="Total team volume" value={user ? usd(user.totalTeamBusiness) : "$0"} accent />
                         <Row label="Ready to collect" value={user ? usd(user.levelIncomeHarvestable) : "$0"} />
+                        {user?.levelClaimInProgress && <Row label="Claim status" value="Claim again to continue" accent />}
                       </dl>
                     </SheetBlock>
+                    {(user?.levelBreakdown.perLevel.length ?? 0) > 0 && (
+                      <SheetBlock title="By level">
+                        <dl>
+                          {user!.levelBreakdown.perLevel.map((v, i) => (
+                            <Row
+                              key={i}
+                              label={`Level ${i + 1}${i + 1 > user!.levelBreakdown.unlockedLevels ? " (locked)" : ""}`}
+                              value={usd(v)}
+                            />
+                          ))}
+                        </dl>
+                      </SheetBlock>
+                    )}
                   </InfoSheet>
                 }
               />
