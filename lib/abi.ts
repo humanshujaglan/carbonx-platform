@@ -70,6 +70,8 @@ export const platformAbi = parseAbi([
   "function positionCompletedCycles(uint256 posId) view returns (uint256)",
   "function userBoosterLastAccruedCycleBps(address user) view returns (uint256)",
   "function userBoosterCompletedCycles(address user) view returns (uint256)",
+  // Booster curve start: when the highest tier activated (hub). 0 = no tier yet / Top ID
+  "function boosterStartTime(address user) view returns (uint256)",
   "function topIdCurrentPrincipal() view returns (uint256)",
   "function topIdLastCompoundedTime() view returns (uint256)",
 
@@ -117,6 +119,8 @@ export const teamEngineAbi = parseAbi([
   "function sponsorSettledForfeitCheckpoint(address sponsor, address downline) view returns (uint256)",
   // Level income is settled from live yield: no downline accrual needed. Cursor > 0 means a claim stopped early and must be repeated
   "function previewLevelIncome(address sponsor) view returns (uint256[] perLevel, uint256 unlockedLevels)",
+  // Same preview one page at a time (big teams: the one-call preview needs more gas than an RPC allows). next = 0: done
+  "function previewLevelIncomePage(address sponsor, uint256 offset, uint256 count) view returns (uint256[] perLevel, uint256 unlockedLevels, uint256 next)",
   "function levelClaimCursor(address user) view returns (uint256)",
 ]);
 

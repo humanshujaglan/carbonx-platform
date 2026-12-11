@@ -50,12 +50,18 @@ export function BoosterTiersCard({ user, lhrTier = 0 }: { user?: PlatformUser; l
       ? ["Extra income", message(tier)]
       : ["Tier 1 adds", message(1)];
 
+  // Every package bought in the first 14 days is the booster base; it is paid from day 14 on
+  const inWindow = !!user && now - user.registrationTime < BOOSTER_WINDOW_DAYS * DAY_SECONDS;
   const rows: [string, ReactNode][] = [
     ["Tier", tier > 0 ? `Tier ${tier}` : "No tier"],
     ["Direct business", money(directUsd)],
     ["Qualify window", `${daysUsed} out of ${BOOSTER_WINDOW_DAYS} days`],
-    boost,
   ];
+  if (tier > 0 && user) {
+    rows.push(["Booster base", money(Number(formatUnits(user.boosterFirstPackageAmount, 18)))]);
+    if (inWindow) rows.push(["Paid out", `from day ${BOOSTER_WINDOW_DAYS}`]);
+  }
+  rows.push(boost);
 
   return (
     <section className="card p-5 sm:p-6 flex flex-col gap-5" aria-label="Booster activation">

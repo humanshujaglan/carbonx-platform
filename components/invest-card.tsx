@@ -108,7 +108,7 @@ export function InvestCard({
               <dl>
                 <Row label="Active deposit" value={user ? usd(user.totalActiveDeposit + depositUsdt) : "—"} accent />
                 {user && user.boosterTier > 0 && (
-                  <Row label="Booster" value={`Tier ${user.boosterTier} on your first package`} />
+                  <Row label="Booster" value={`Tier ${user.boosterTier} on packages from your first 14 days`} />
                 )}
               </dl>
             </SheetBlock>

@@ -7,7 +7,8 @@
  * owner-editable on-chain, so they are read live from the earn engine (`setFlexSlots`). The cycle restarts
  * from slot 1 whenever ROI is withdrawn (`roiCycleStartTime` reset).
  * Locked ROI compounds at 0.467%/day on the growing balance until the 2.5x cap (day 269).
- * Booster keeps the old 10% curve (its own slot table) and pays 1/3, 2/3 or 3/3 of it on the first package.
+ * Booster keeps the old 10% curve (its own slot table) and pays 1/3, 2/3 or 3/3 of it on every package bought in the
+ * first 14 days, from the highest tier's activation; nothing is paid out before day 14.
  */
 import { LockType } from "./config";
 
@@ -114,7 +115,8 @@ export function flexCumulativeBps(
 
 /**
  * Booster tiers (`PlatformContract._checkBoosterEligibility`): direct business needed to qualify, within
- * `BOOSTER_WINDOW_DAYS` of registration. Each tier pays that share of the booster (10%) schedule on the first package.
+ * `BOOSTER_WINDOW_DAYS` of registration. Each tier pays that share of the booster (10%) schedule on every package
+ * bought in that window (the contract's `boosterFirstPackageAmount`).
  */
 export const BOOSTER_WINDOW_DAYS = 14;
 export const BOOSTER_TIERS = [

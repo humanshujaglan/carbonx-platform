@@ -4,7 +4,7 @@ import { useState } from "react";
 import { formatUnits, parseUnits } from "viem";
 import { CardReceive, Flash, Profile2User, Refresh2, SecuritySafe, Share, TrendUp, Wallet3 } from "iconsax-react";
 import { platformAbi } from "@/lib/abi";
-import { formatWorkingCapHeadroom, usd, money } from "@/lib/format";
+import { date, formatWorkingCapHeadroom, usd, money } from "@/lib/format";
 import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
 import { MIN_WITHDRAWAL_USD, VESTING_OPTIONS } from "@/lib/roi";
 import { useLiveIncomeStreams } from "./incomes-dashboard";
@@ -59,7 +59,7 @@ export function WithdrawDashboard({
   const tx = useTx(onDone);
 
   // Show the same live ROI / booster as the home cards; the claim button gates on what the contract would pay now
-  const { liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
+  const { liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, boosterFrozenUntil, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
 
   const [mode, setMode] = useState<Mode>("claim");
   // Payout income whose Claim button was pressed: the sheet asks Claim (paid out) or Reinvest
@@ -81,7 +81,7 @@ export function WithdrawDashboard({
   // Incomes paid straight out in CARB when you claim them
   const payoutItems: Item[] = [
     { id: "roi", icon: TrendUp, name: "Daily ROI", amount: liveRoi + liveLockedRoi, claimable: settledRoi, note: "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming ROI Income...", call: { fn: "withdrawROI" } },
-    { id: "booster", icon: Flash, name: "Booster Income", amount: liveBooster, claimable: settledBooster, note: "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Booster Income...", call: { fn: "withdrawBooster" } },
+    { id: "booster", icon: Flash, name: "Booster Income", amount: liveBooster, claimable: settledBooster, note: boosterFrozenUntil ? `Builds up, claimable from ${date(boosterFrozenUntil)}` : "Paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Booster Income...", call: { fn: "withdrawBooster" } },
     { id: "rankpay", icon: CardReceive, name: "Rank Income", amount: liveRank, claimable: settledRank, note: "Weekly salary, unlocked then paid in CARB, 5% fee", min: MIN_WITHDRAWAL_USD, label: "Claiming Rank Income...", call: { fn: "withdrawRankIncome" } },
   ];
 

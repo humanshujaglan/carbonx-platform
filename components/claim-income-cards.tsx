@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { formatUnits } from "viem";
 import { LockType } from "@/lib/config";
-import { rankLabel, usd } from "@/lib/format";
+import { date, rankLabel, usd } from "@/lib/format";
 import {
   DAY_SECONDS,
   FLEX_SLOT_BPS,
@@ -43,6 +43,7 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
     rankPerSecUsd,
     levelPerSecUsd,
     roiSchedule,
+    boosterFrozenUntil,
   } = useLiveIncomeStreams(user, lhrTier);
   const boosterTier = user?.boosterTier ?? 0;
   const boosterMonthlyPct = (cycleMaxBps(isTopId ? 0 : lhrTier, BOOSTER_SLOT_BPS) / 100) * boosterShare(boosterTier);
@@ -144,9 +145,11 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                 right={
                   <InfoSheet title="Booster Income">
                     <p>
-                      Extra daily income on your first package, unlocked by sponsoring direct business. Tier 1, 2 and 3
-                      pay one third, two thirds and the full booster slot rate (10% per 30 days at Tier 1). It runs on the
-                      same 30-day cycle as your ROI and stops once it reaches 1.0x of the first package.
+                      Extra daily income on every package you buy in your first 14 days, unlocked by sponsoring direct
+                      business in those 14 days. Tier 1, 2 and 3 pay one third, two thirds and the full booster slot rate
+                      (10% per 30 days at Tier 1). It counts from the day you reach your highest tier, builds up during
+                      the 14 days and becomes claimable on day 14. Withdrawing ROI or booster restarts its 30-day cycle.
+                      It stops once it reaches 1.0x of those 14-day packages.
                     </p>
                     <SheetBlock title="Your booster">
                       <dl>
@@ -154,6 +157,12 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                           label="Tier"
                           value={`Tier ${boosterTier} · ${boosterTier > 0 ? `${boosterMonthlyPct.toFixed(2)}%/mo` : "Inactive"}`}
                         />
+                        {boosterTier > 0 && user && (
+                          <Row label="Booster base" value={usd(user.boosterFirstPackageAmount)} />
+                        )}
+                        {boosterTier > 0 && boosterFrozenUntil > 0 && (
+                          <Row label="Claimable from" value={date(boosterFrozenUntil)} accent />
+                        )}
                         {boosterTier > 0 && roiSchedule.boosterCycleDay !== undefined && (
                           <Row
                             label="Position"
@@ -185,16 +194,22 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                   <InfoSheet title="Level Income">
                     <p>
                       Income from your team on a fixed 15% per 30 days basis of each downline package: Level 1 10%,
-                      Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. Level N unlocks with N direct sponsors
-                      holding $100 or more. It is worked out live from time, so your downline does not need to do
-                      anything: claim it from the Withdraw page and every unlocked level is paid to your working
-                      balance. It stops when a package caps out and pauses while the liquidity tier is Rescue.
+                      Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. Level N opens with your Nth direct who
+                      holds $100 or more (Level 1 too) and stays open for good; it pays from the day it opened. It is
+                      worked out live from time, so your downline does not need to do anything: claim it from the
+                      Withdraw page and every open level is paid to your working balance. Days while your working cap
+                      is full are not paid, it stops when a package caps out, and days in the Rescue liquidity tier are
+                      not paid.
                     </p>
                     <SheetBlock title="Your team">
                       <dl>
                         <Row label="Active direct sponsors" value={`${user?.activeDirectCount ?? 0}`} />
                         <Row label="Total team volume" value={user ? usd(user.totalTeamBusiness) : "$0"} accent />
+                        <Row label="Open levels" value={`${user?.levelBreakdown.unlockedLevels ?? 0} of ${user?.levelBreakdown.perLevel.length || 10}`} />
                         <Row label="Ready to collect" value={user ? usd(user.levelIncomeHarvestable) : "$0"} />
+                        {user && user.levelBreakdown.perLevel.length > 0 && (
+                          <Row label="Pending, all levels" value={usd(user.levelBreakdown.perLevel.reduce((s, v) => s + v, 0n))} />
+                        )}
                         {user?.levelClaimInProgress && <Row label="Claim status" value="Claim again to continue" accent />}
                       </dl>
                     </SheetBlock>

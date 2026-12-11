@@ -11,6 +11,7 @@ import {
   TOP_ID_DAILY_RATE,
   TOP_ID_KEEP_SHARE,
   BOOSTER_SLOT_BPS,
+  BOOSTER_WINDOW_DAYS,
   boosterShare,
   cyclePosition,
   deltaBpsSinceCheckpoint,
@@ -34,7 +35,8 @@ const TOP_ID_BATCH = 50;
  * - Flexible ROI: 6 five-day slots per 30-day cycle, daily bps set by the active LHR tier,
  *   measured from the contract checkpoint (completed cycles / bps already credited).
  * - Locked ROI: 0.467% daily compounding on the growing balance, paid out at the 2.5x cap.
- * - Booster: 1/3, 2/3 or 3/3 of the booster (10%) schedule on the first package amount.
+ * - Booster: 1/3, 2/3 or 3/3 of the booster (10%) schedule on every package bought in the first 14 days,
+ *   from the highest tier's activation. Nothing is paid inside those 14 days: it builds up and lands on day 14.
  * - Top ID: linear 0.7%/day on topIdCurrentPrincipal, no packages.
  * Values are a pure function of time + the last on-chain snapshot, so polling never makes them jump.
  * The contract credits whole days; the ticker also shows today's in-progress fraction, while
@@ -106,24 +108,30 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
   const liveRoi = toUsd(user?.roiIncomePending ?? 0n) + flexUnaccrued;
   const settledRoi = toUsd(user?.roiIncomePending ?? 0n) + flexSettled;
 
-  // 2. Booster (Top ID ignores the LHR tier and the 1.0x / working caps)
+  // 2. Booster (Top ID ignores the LHR tier, the 14-day freeze and the 1.0x / working caps).
+  // The curve runs from the later of the highest tier's activation and the last ROI-cycle reset (a withdrawal);
+  // the contract checkpoint is kept relative to that same start, cap-full stretches inside the 14 days included.
   let boosterUnaccrued = 0;
   let boosterSettled = 0;
   let boosterPerSecUsd = 0;
   const share = boosterShare(user?.boosterTier ?? 0);
-  if (user && share > 0 && !user.boosterCapReached && user.roiCycleStartTime > 0) {
+  const boosterStart = user ? Math.max(user.boosterStartTime, user.roiCycleStartTime) : 0;
+  // Inside the first 14 days the booster only builds up: withdrawBooster has nothing to pay until the window ends
+  const boosterFrozenUntil =
+    user && !isTopId && t < user.registrationTime + BOOSTER_WINDOW_DAYS * DAY_SECONDS ? user.registrationTime + BOOSTER_WINDOW_DAYS * DAY_SECONDS : 0;
+  if (user && share > 0 && !user.boosterCapReached && boosterStart > 0) {
     const tier = isTopId ? 0 : lhrTier;
     const base = toUsd(user.boosterFirstPackageAmount);
     const room = isTopId
       ? Infinity
       : Math.max(0, Math.min(base - toUsd(user.boosterAccrued), toUsd(user.workingCapHeadroom)));
-    const elapsed = Math.max(0, t - user.roiCycleStartTime);
+    const elapsed = Math.max(0, t - boosterStart);
     const delta =
       (base * deltaBpsSinceCheckpoint(tier, elapsed, user.boosterCompletedCycles, user.boosterLastAccruedCycleBps, share, true, BOOSTER_SLOT_BPS)) / 10_000;
     const settled =
       (base * deltaBpsSinceCheckpoint(tier, elapsed, user.boosterCompletedCycles, user.boosterLastAccruedCycleBps, share, false, BOOSTER_SLOT_BPS)) / 10_000;
     boosterUnaccrued = Math.min(delta, room);
-    boosterSettled = Math.min(settled, room);
+    boosterSettled = boosterFrozenUntil ? 0 : Math.min(settled, room);
     if (delta < room) boosterPerSecUsd = (base * flexDailyBps(tier, elapsed, BOOSTER_SLOT_BPS) * share) / 10_000 / DAY_SECONDS;
   }
   const liveBooster = toUsd(user?.boosterIncomePending ?? 0n) + boosterUnaccrued;
@@ -149,8 +157,8 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
   const settledRank = toUsd((user?.rankIncomePending ?? 0n) + (user?.rankSalary.totalClaimable ?? 0n));
 
   const position = flexElapsed !== undefined ? cyclePosition(flexElapsed) : undefined;
-  // Booster runs on the same 30-day / 6-slot schedule, measured from roiCycleStartTime
-  const boosterElapsed = user?.roiCycleStartTime ? Math.max(0, t - user.roiCycleStartTime) : undefined;
+  // Booster runs on its own 30-day / 6-slot schedule, measured from the booster start above
+  const boosterElapsed = boosterStart > 0 ? Math.max(0, t - boosterStart) : undefined;
   const boosterPosition = boosterElapsed !== undefined ? cyclePosition(boosterElapsed) : undefined;
   const roiSchedule = {
     cycleDay: position ? position.day + 1 : undefined,
@@ -170,6 +178,8 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
     liveRoi,
     settledRoi,
     settledBooster,
+    /** Unix seconds when the booster becomes claimable (end of the first 14 days); 0 when it already is. */
+    boosterFrozenUntil,
     liveLockedRoi,
     liveBooster,
     liveLevel,
@@ -338,9 +348,11 @@ export function IncomesDashboard({
                   <InfoSheet title="Level Income">
                     <p>
                       Level income from your team on a fixed 15% per 30 days basis of each downline package: Level 1
-                      10%, Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. It is credited to your working balance
-                      whenever your downlines&apos; ROI is accrued, stops when a package caps out, and pauses while the
-                      liquidity tier is Rescue.
+                      10%, Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. Level N opens with your Nth direct
+                      who holds $100 or more (Level 1 too) and never closes again; it pays from the day it opened.
+                      Level 1 is also credited whenever your directs&apos; ROI is accrued, all levels when you claim.
+                      Days while your working cap is full are not paid, it stops when a package caps out, and days in
+                      the Rescue liquidity tier are not paid.
                     </p>
                     {isTopId && (
                       <SheetBlock title="Top ID deep match">

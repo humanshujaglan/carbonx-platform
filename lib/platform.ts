@@ -89,7 +89,10 @@ export type PlatformUser = {
   totalTeamBusiness: bigint;
   activeDirectCount: number;
   boosterTier: number;
+  /** Booster base: every package bought in the first 14 days after registration (the contract keeps the old field name). */
   boosterFirstPackageAmount: bigint;
+  /** When the highest booster tier activated: the booster curve runs from here (0 = no tier / Top ID). */
+  boosterStartTime: number;
   boosterAccrued: bigint;
   boosterCapReached: boolean;
   boosterCompletedCycles: number;
@@ -200,6 +203,8 @@ function getEmptyMarket(): PlatformMarket {
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000" as Address;
+/** Team members per level-preview page: the same 40 a claim settles (~12M gas per page at 4,000 members). */
+const LEVEL_PREVIEW_PAGE = 40n;
 /** Cheap membership check (one eth_call), used to decide between Login and Register before any heavy fetch. */
 export async function fetchIsRegistered(account: Address): Promise<boolean> {
   const u = await publicClient.readContract({ address: platformAddress, abi: platformAbi, functionName: "getUser", args: [account] });
@@ -246,7 +251,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
   async function loadUser(acct: Address): Promise<PlatformUser | undefined> {
     try {
       const isTopId = topIdAddr !== ZERO && acct.toLowerCase() === topIdAddr.toLowerCase();
-      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance, roiBonusAnchor] =
+      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance, roiBonusAnchor, boosterStart] =
         await Promise.all([
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUser", args: [acct] }),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n),
@@ -265,6 +270,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "rankIncomeWithdrawn", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "reinvestBalance", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getRoiBonusAnchorTime", args: [acct] }).catch(() => 0n),
+          publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "boosterStartTime", args: [acct] }).catch(() => 0n),
         ]);
 
       const isRegistered = u.registrationTime > 0n;
@@ -357,6 +363,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         activeDirectCount: Number(u.activeDirectCount),
         boosterTier: Number(u.boosterTier),
         boosterFirstPackageAmount: u.boosterFirstPackageAmount,
+        boosterStartTime: Number(boosterStart),
         boosterAccrued: u.boosterAccrued,
         boosterCapReached: u.boosterCapReached,
         boosterCompletedCycles: Number(boosterCycles),
@@ -409,13 +416,22 @@ export async function fetchPlatformData(account?: Address): Promise<{
   async function loadLevelState(acct: Address): Promise<{ breakdown: { perLevel: bigint[]; unlockedLevels: number }; inProgress: boolean }> {
     try {
       const teamEngine = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "teamEngine" });
-      const [preview, cursor] = await Promise.all([
-        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "previewLevelIncome", args: [acct] }),
-        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelClaimCursor", args: [acct] }),
-      ]);
+      // Paged: one page costs about one claim, so it stays under RPC gas caps for any team size (summed per level)
+      const perLevel: bigint[] = [];
+      let unlockedLevels = 0;
+      for (let offset = 0n; ; ) {
+        const [lv, unlocked, next] = await publicClient.readContract({
+          address: teamEngine, abi: teamEngineAbi, functionName: "previewLevelIncomePage", args: [acct, offset, LEVEL_PREVIEW_PAGE],
+        });
+        lv.forEach((v, i) => (perLevel[i] = (perLevel[i] ?? 0n) + v));
+        unlockedLevels = Number(unlocked);
+        if (next === 0n) break;
+        offset = next;
+      }
+      const cursor = await publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelClaimCursor", args: [acct] });
       // A sponsor whose working cap is full returns early and keeps the old cursor: nothing is left to continue then
       const headroom = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n);
-      return { breakdown: { perLevel: [...preview[0]], unlockedLevels: Number(preview[1]) }, inProgress: cursor > 0n && headroom > 0n };
+      return { breakdown: { perLevel, unlockedLevels }, inProgress: cursor > 0n && headroom > 0n };
     } catch {
       return { breakdown: { perLevel: [], unlockedLevels: 0 }, inProgress: false };
     }

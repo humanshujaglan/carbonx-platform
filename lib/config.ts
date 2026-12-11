@@ -1,19 +1,20 @@
 import { type Address, type Chain, getAddress } from "viem";
 import { bsc } from "viem/chains";
 
-// CarbonX v2 runs on BSC mainnet only; every address below is the deployed v2 contract.
+// CarbonX v3 runs on BSC mainnet only. Token, pair, oracle, dex router and LHR are the v2 contracts (reused);
+// platform (hub) and view are the v3 contracts. Engines are read from the hub at runtime.
 export const chain: Chain = bsc;
 export const rpcUrl = "https://bsc-dataseed.bnbchain.org";
 /** RPC used only for historical log queries (the main RPC rejects them). Must allow ~49k block ranges. */
 export const logsRpcUrl = "https://bsc-rpc.publicnode.com";
 
-export const platformAddress: Address = getAddress("0x9805e34eded4761defc572dbf56e4c8e8ff915fd");
+export const platformAddress: Address = getAddress("0xe403Eb5e007FE1C2f85A5fCbbB58908792756006");
 export const tokenAddress: Address = getAddress("0x3e00daf06bffddff7cea853bea939f7506ac3b71"); // CARBONX
 export const usdtAddress: Address = getAddress("0x55d398326f99059fF775485246999027B3197955");
 export const pairAddress: Address = getAddress("0x85fB13EB12200405CAAF92892da5503E3F8E1B73"); // CARBONX/USDT PancakeSwap
 export const oracleAddress: Address = getAddress("0xb3158005a0E5fE8Ef7272563343a752DD9B0F7E3"); // TwapOracle proxy
 export const dexRouterAddress: Address = getAddress("0x4b9e2024616b709bdc262ad3FC6A6BCF08897189"); // PlatformDexRouter proxy
-export const viewAddress: Address = getAddress("0x52293585fc9543fd380e35e14dbf4e2ac3875e64");
+export const viewAddress: Address = getAddress("0x8B9aCDbbE611281D6D022aD058926572dA70D210");
 export const lhrAddress: Address = getAddress("0x5170add1138cae0c29eaDbBC47388d0F15cB2518"); // LHRRoutingEngine proxy
 export const pancakeRouterAddress: Address = getAddress("0x10ED43C718714eb63d5aA57B78B54704E256024E");
 
