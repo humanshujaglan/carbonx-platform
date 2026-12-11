@@ -4,7 +4,7 @@ import { useState } from "react";
 import { formatUnits, parseUnits } from "viem";
 import { CardReceive, Flash, Profile2User, Refresh2, SecuritySafe, Share, TrendUp, Wallet3 } from "iconsax-react";
 import { platformAbi } from "@/lib/abi";
-import { date, formatWorkingCapHeadroom, usd, money } from "@/lib/format";
+import { date, dateTime, formatWorkingCapHeadroom, usd, money } from "@/lib/format";
 import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
 import { MIN_WITHDRAWAL_USD, VESTING_OPTIONS } from "@/lib/roi";
 import { useLiveIncomeStreams } from "./incomes-dashboard";
@@ -59,7 +59,10 @@ export function WithdrawDashboard({
   const tx = useTx(onDone);
 
   // Show the same live ROI / booster as the home cards; the claim button gates on what the contract would pay now
-  const { liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, boosterFrozenUntil, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
+  const { t, liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, boosterFrozenUntil, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
+  // Contract waits: paying out (ROI, booster, rank, working) needs launch + 7 days and joined + 14 days; reinvest sends only the latter
+  const payoutLockedUntil = user && t < user.withdrawOpensAt ? user.withdrawOpensAt : 0;
+  const reinvestLockedUntil = user && t < user.reinvestOpensAt ? user.reinvestOpensAt : 0;
 
   const [mode, setMode] = useState<Mode>("claim");
   // Payout income whose Claim button was pressed: the sheet asks Claim (paid out) or Reinvest
@@ -100,9 +103,19 @@ export function WithdrawDashboard({
   const nothing = item.amount !== undefined && total === 0;
   const reinvestBalance = user ? toUsd(user.reinvestBalance) : 0;
   // Reinvesting has no minimum, only a positive amount within the balance
-  const reinvestHint = !user ? null : above ? "More than your balance" : nothing || typed <= 0 ? "Nothing to reinvest yet" : null;
+  const reinvestHint = !user
+    ? null
+    : reinvestLockedUntil
+    ? `Reinvest opens ${dateTime(reinvestLockedUntil)}`
+    : above
+    ? "More than your balance"
+    : nothing || typed <= 0
+    ? "Nothing to reinvest yet"
+    : null;
   const hint = !user
     ? null
+    : payoutLockedUntil
+    ? `Withdrawals open ${dateTime(payoutLockedUntil)}`
     : below
     ? `Minimum is $${item.min}`
     : above
@@ -113,6 +126,7 @@ export function WithdrawDashboard({
 
   function cardHint(i: Item) {
     if (!user) return null;
+    if (isPaidOut(i.id) && payoutLockedUntil) return `Opens ${dateTime(payoutLockedUntil)}`;
     const claimable = i.claimable ?? i.amount;
     if (claimable !== undefined && claimable === 0) return "Nothing to claim yet";
     if (i.min !== undefined && (claimable ?? 0) < i.min) return `Minimum is $${i.min}`;
@@ -289,6 +303,13 @@ export function WithdrawDashboard({
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
       {tx.result && <Notice tone={tx.result.tone}>{tx.result.text}</Notice>}
+      {payoutLockedUntil > 0 && (
+        <Notice tone="info">
+          Withdrawals open on {dateTime(payoutLockedUntil)}:{" "}
+          {user?.isTopId ? "7 days after launch" : "7 days after launch and 14 days after you joined"}. Your income keeps
+          building up until then, and collecting Level, Direct and Reward Pool income works already.
+        </Notice>
+      )}
 
       {/* Reinvest balance: incomes sent to reinvest wait here until they become one reinvest package */}
       {!user?.isTopId && (
@@ -477,7 +498,7 @@ export function WithdrawDashboard({
             {!user?.isTopId && (
               <button
                 type="button"
-                disabled={!!tx.busy}
+                disabled={!!tx.busy || !!reinvestLockedUntil}
                 onClick={() => {
                   const i = choice;
                   setChoice(undefined);
@@ -485,7 +506,7 @@ export function WithdrawDashboard({
                 }}
                 className="w-full cursor-pointer rounded-2xl border border-[#22c55e] bg-[#14171d] py-3 text-sm font-semibold text-white transition hover:bg-[#1b1f26] disabled:opacity-40"
               >
-                Reinvest · no fee
+                {reinvestLockedUntil ? `Reinvest opens ${dateTime(reinvestLockedUntil)}` : "Reinvest · no fee"}
               </button>
             )}
             {!user?.isTopId && choice.id === "roi" && (

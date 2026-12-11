@@ -93,6 +93,10 @@ export type PlatformUser = {
   boosterFirstPackageAmount: bigint;
   /** When the highest booster tier activated: the booster curve runs from here (0 = no tier / Top ID). */
   boosterStartTime: number;
+  /** Unix seconds from which ROI / booster / rank / working income can be withdrawn (launch + 7 days, joined + 14 days). 0 = unknown. */
+  withdrawOpensAt: number;
+  /** Unix seconds from which income can be sent to reinvest (joined + 14 days). 0 = no lock. */
+  reinvestOpensAt: number;
   boosterAccrued: bigint;
   boosterCapReached: boolean;
   boosterCompletedCycles: number;
@@ -251,7 +255,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
   async function loadUser(acct: Address): Promise<PlatformUser | undefined> {
     try {
       const isTopId = topIdAddr !== ZERO && acct.toLowerCase() === topIdAddr.toLowerCase();
-      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance, roiBonusAnchor, boosterStart] =
+      const [u, headroom, legBiz, pDirectBonus, rankIncome, usdtBal, carbBal, usdtAllow, boosterCycles, boosterLastBps, topIdPrincipal, topIdLastCompounded, activeDeposit, activeDirectBusiness, rankWithdrawn, reinvestBalance, roiBonusAnchor, boosterStart, launchedAt, withdrawalCfg] =
         await Promise.all([
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUser", args: [acct] }),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n),
@@ -271,7 +275,14 @@ export async function fetchPlatformData(account?: Address): Promise<{
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "reinvestBalance", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getRoiBonusAnchorTime", args: [acct] }).catch(() => 0n),
           publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "boosterStartTime", args: [acct] }).catch(() => 0n),
+          publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "deploymentStartTime" }).catch(() => 0n),
+          poolEngine
+            ? publicClient.readContract({ address: poolEngine, abi: payoutPoolsAbi, functionName: "withdrawalConfig" }).catch(() => undefined)
+            : undefined,
         ]);
+      // Withdrawals wait for both the launch wait and the user's own registration wait (Top ID: launch only); reinvest sends only the latter
+      const launchOpens = withdrawalCfg && launchedAt > 0n ? Number(launchedAt + withdrawalCfg[5]) : 0;
+      const joinOpens = withdrawalCfg && !isTopId ? Number(u.registrationTime + withdrawalCfg[4]) : 0;
 
       const isRegistered = u.registrationTime > 0n;
       const currentRank = Number(u.currentRank);
@@ -364,6 +375,8 @@ export async function fetchPlatformData(account?: Address): Promise<{
         boosterTier: Number(u.boosterTier),
         boosterFirstPackageAmount: u.boosterFirstPackageAmount,
         boosterStartTime: Number(boosterStart),
+        withdrawOpensAt: Math.max(launchOpens, joinOpens),
+        reinvestOpensAt: joinOpens,
         boosterAccrued: u.boosterAccrued,
         boosterCapReached: u.boosterCapReached,
         boosterCompletedCycles: Number(boosterCycles),

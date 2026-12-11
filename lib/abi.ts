@@ -93,6 +93,8 @@ export const payoutPoolsAbi = parseAbi([
   "function poolClaimed(uint8 poolType, uint256 cycleId, address user) view returns (bool)",
   "function poolRewardPerWinner(uint8 poolType, uint256 cycleId) view returns (uint256)",
   "function poolWinnerReward(uint8 poolType, uint256 cycleId, address user) view returns (uint256)",
+  // Payout engine's own config: no withdrawal before deploymentStartTime + deploymentWait and registrationTime + registrationWait
+  "function withdrawalConfig() view returns (uint256 minWithdrawal, uint256 hourlyLimit, uint256 cooldown, uint256 limitWindow, uint256 registrationWait, uint256 deploymentWait, uint256 maxVestingSchedules)",
 ]);
 
 /** `harvestLevelIncome` with its return values, used with eth_call to preview the amount a harvest would credit. */
