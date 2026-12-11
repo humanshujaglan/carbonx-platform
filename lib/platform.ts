@@ -93,9 +93,10 @@ export type PlatformUser = {
   boosterFirstPackageAmount: bigint;
   /** When the highest booster tier activated: the booster curve runs from here (0 = no tier / Top ID). */
   boosterStartTime: number;
-  /** Unix seconds from which ROI / booster / rank / working income can be withdrawn (launch + 7 days, joined + 14 days). 0 = unknown. */
+  /** Unix seconds from which any income can be withdrawn: the payout engine's general waits (launch / registration, 0 today). 0 = no wait.
+   *  The booster window (first 14 days) holds back the booster, and ROI for booster-tier users, on top: see the withdraw page. */
   withdrawOpensAt: number;
-  /** Unix seconds from which income can be sent to reinvest (joined + 14 days). 0 = no lock. */
+  /** Unix seconds from which income can be sent to reinvest (general registration wait, 0 today). 0 = no wait. */
   reinvestOpensAt: number;
   boosterAccrued: bigint;
   boosterCapReached: boolean;

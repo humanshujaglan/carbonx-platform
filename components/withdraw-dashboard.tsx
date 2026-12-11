@@ -6,7 +6,7 @@ import { CardReceive, Flash, Profile2User, Refresh2, SecuritySafe, Share, TrendU
 import { platformAbi } from "@/lib/abi";
 import { date, dateTime, formatWorkingCapHeadroom, usd, money } from "@/lib/format";
 import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
-import { MIN_WITHDRAWAL_USD, VESTING_OPTIONS } from "@/lib/roi";
+import { BOOSTER_WINDOW_DAYS, DAY_SECONDS, MIN_WITHDRAWAL_USD, VESTING_OPTIONS } from "@/lib/roi";
 import { useLiveIncomeStreams } from "./incomes-dashboard";
 import { BottomSheet, InfoSheet, SheetBlock } from "./info-sheet";
 import { Notice, Row, Spinner, useTx } from "./ui";
@@ -60,9 +60,16 @@ export function WithdrawDashboard({
 
   // Show the same live ROI / booster as the home cards; the claim button gates on what the contract would pay now
   const { t, liveRoi, liveLockedRoi, liveBooster, settledRoi, settledBooster, boosterFrozenUntil, liveRank, settledRank } = useLiveIncomeStreams(user, market?.lhrTier ?? 0);
-  // Contract waits: paying out (ROI, booster, rank, working) needs launch + 7 days and joined + 14 days; reinvest sends only the latter
+  // Contract locks (PlatformPayoutEngine._requireUnlocked): the owner-set general waits (0 today) hold back everything;
+  // the booster window (first 14 days) holds back the booster, and ROI for users with a booster tier (a ROI withdrawal
+  // would reset their booster). Working, rank and collected income are never held back by the booster window.
   const payoutLockedUntil = user && t < user.withdrawOpensAt ? user.withdrawOpensAt : 0;
   const reinvestLockedUntil = user && t < user.reinvestOpensAt ? user.reinvestOpensAt : 0;
+  const boosterWindowEnd = user && !user.isTopId ? user.registrationTime + BOOSTER_WINDOW_DAYS * DAY_SECONDS : 0;
+  const boosterLockedUntil = t < boosterWindowEnd ? boosterWindowEnd : 0;
+  const heldByBooster = (id: string) => id === "booster" || (id === "roi" && (user?.boosterTier ?? 0) > 0);
+  const lockFor = (id: string) => Math.max(payoutLockedUntil, heldByBooster(id) ? boosterLockedUntil : 0);
+  const reinvestLockFor = (id: string) => Math.max(reinvestLockedUntil, heldByBooster(id) ? boosterLockedUntil : 0);
 
   const [mode, setMode] = useState<Mode>("claim");
   // Payout income whose Claim button was pressed: the sheet asks Claim (paid out) or Reinvest
@@ -126,7 +133,7 @@ export function WithdrawDashboard({
 
   function cardHint(i: Item) {
     if (!user) return null;
-    if (isPaidOut(i.id) && payoutLockedUntil) return `Opens ${dateTime(payoutLockedUntil)}`;
+    if (isPaidOut(i.id) && lockFor(i.id)) return `Opens ${dateTime(lockFor(i.id))}`;
     const claimable = i.claimable ?? i.amount;
     if (claimable !== undefined && claimable === 0) return "Nothing to claim yet";
     if (i.min !== undefined && (claimable ?? 0) < i.min) return `Minimum is $${i.min}`;
@@ -303,12 +310,20 @@ export function WithdrawDashboard({
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5">
       {tx.result && <Notice tone={tx.result.tone}>{tx.result.text}</Notice>}
-      {payoutLockedUntil > 0 && (
+      {payoutLockedUntil > 0 ? (
         <Notice tone="info">
-          Withdrawals open on {dateTime(payoutLockedUntil)}:{" "}
-          {user?.isTopId ? "7 days after launch" : "7 days after launch and 14 days after you joined"}. Your income keeps
-          building up until then, and collecting Level, Direct and Reward Pool income works already.
+          Withdrawals open on {dateTime(payoutLockedUntil)}. Your income keeps building up until then, and collecting
+          Level, Direct and Reward Pool income works already.
         </Notice>
+      ) : (
+        boosterLockedUntil > 0 &&
+        (user?.boosterTier ?? 0) > 0 && (
+          <Notice tone="info">
+            Your Booster and Daily ROI can be claimed from {dateTime(boosterLockedUntil)}, the end of your first 14 days:
+            claiming ROI earlier would reset the booster you are building up. Working, Direct, Level, Rank and Reward
+            Pool income can be withdrawn now.
+          </Notice>
+        )
       )}
 
       {/* Reinvest balance: incomes sent to reinvest wait here until they become one reinvest package */}
@@ -498,7 +513,7 @@ export function WithdrawDashboard({
             {!user?.isTopId && (
               <button
                 type="button"
-                disabled={!!tx.busy || !!reinvestLockedUntil}
+                disabled={!!tx.busy || !!reinvestLockFor(choice.id)}
                 onClick={() => {
                   const i = choice;
                   setChoice(undefined);
@@ -506,7 +521,7 @@ export function WithdrawDashboard({
                 }}
                 className="w-full cursor-pointer rounded-2xl border border-[#22c55e] bg-[#14171d] py-3 text-sm font-semibold text-white transition hover:bg-[#1b1f26] disabled:opacity-40"
               >
-                {reinvestLockedUntil ? `Reinvest opens ${dateTime(reinvestLockedUntil)}` : "Reinvest · no fee"}
+                {reinvestLockFor(choice.id) ? `Reinvest opens ${dateTime(reinvestLockFor(choice.id))}` : "Reinvest · no fee"}
               </button>
             )}
             {!user?.isTopId && choice.id === "roi" && (
