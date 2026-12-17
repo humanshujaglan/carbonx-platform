@@ -78,7 +78,7 @@ function drawReceipt(r: InvestReceiptData): Promise<Blob> {
   const w = W - 120;
   ctx.fillStyle = "#101813";
   ctx.beginPath();
-  ctx.roundRect(x, 480, w, 460, 28);
+  ctx.roundRect(x, 480, w, 490, 28);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,0.07)";
   ctx.lineWidth = 2;
@@ -123,10 +123,10 @@ function drawReceipt(r: InvestReceiptData): Promise<Blob> {
   ctx.textAlign = "center";
   ctx.fillStyle = "#8f9a93";
   ctx.font = font(20);
-  ctx.fillText("Verify on the blockchain explorer using this hash", W / 2, 1010);
+  ctx.fillText("Verify on the blockchain explorer using this hash", W / 2, 1030);
   ctx.fillStyle = "#6df585";
   ctx.font = font(22, 600);
-  ctx.fillText("carbonx · powered by BNB Smart Chain", W / 2, 1050);
+  ctx.fillText("carbonx · powered by BNB Smart Chain", W / 2, 1068);
 
   return new Promise((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not create image"))), "image/png")
