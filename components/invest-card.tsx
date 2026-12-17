@@ -10,6 +10,7 @@ import type { PlatformAddresses, PlatformUser } from "@/lib/platform";
 import { Notice, Row, Spinner, useTx } from "./ui";
 import { InfoSheet, SheetBlock } from "./info-sheet";
 import { useWallet } from "./wallet";
+import { InvestReceiptModal, type InvestReceiptData } from "./invest-receipt";
 
 const PRESET_AMOUNTS = [10, 100, 500, 1000, 5000];
 const PLANS = [LockType.FLEXIBLE, LockType.LOCKED_100, LockType.LOCKED_50] as const;
@@ -36,6 +37,7 @@ export function InvestCard({
 
   const [amountStr, setAmountStr] = useState<string>("1000");
   const [selectedLock, setSelectedLock] = useState<LockType>(LockType.LOCKED_100);
+  const [receipt, setReceipt] = useState<InvestReceiptData>();
 
   const depositUsdt = (() => {
     try {
@@ -87,7 +89,10 @@ export function InvestCard({
           args: [depositUsdt, selectedLock],
         });
       },
-      () => <span>Package activated!</span>
+      (hash) => {
+        setReceipt({ hash, amountUsd, plan: PLAN_LABEL[selectedLock as (typeof PLANS)[number]], account, date: new Date() });
+        return <span>Package activated!</span>;
+      }
     );
   }
 
@@ -221,6 +226,7 @@ export function InvestCard({
           )}
         </div>
       )}
+      <InvestReceiptModal receipt={receipt} onClose={() => setReceipt(undefined)} />
     </section>
   );
 }
