@@ -10,6 +10,7 @@ import {
   erc20Abi,
   payoutPoolsAbi,
   teamEngineAbi,
+  levelLedgerAbi,
   harvestPreviewAbi,
   earnEngineAbi,
   lhrEngineAbi,
@@ -24,6 +25,7 @@ import {
   oracleAddress,
   dexRouterAddress,
   viewAddress,
+  levelLedgerAddress,
   lhrAddress,
   refreshInterval,
   rpcUrl,
@@ -357,7 +359,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         loadRankRequirement(targetRank(currentRank)),
         loadDirectIncome(acct),
         loadLevelIncomeSettled(acct),
-        loadLevelState(acct),
+        loadLevelState(acct, isTopId),
       ]);
 
       return {
@@ -426,26 +428,26 @@ export async function fetchPlatformData(account?: Address): Promise<{
   // (PlatformTeamSettlement._settleDirectDownlineWithTier). It is credited to the working balance automatically
   // whenever the direct's ROI accrues, so the harvest preview alone is usually $0.
   // ponytail: assumes the full 10% was credited; a sponsor at the working cap gets less, so this can read high then
-  // Per-level pending amounts and claim progress live on the team engine; an older engine without them just reads as empty
-  async function loadLevelState(acct: Address): Promise<{ breakdown: { perLevel: bigint[]; unlockedLevels: number }; inProgress: boolean }> {
+  // Per-level pending amounts and claim progress live on LevelLedger (`teamEngine.levelLedger()`).
+  async function loadLevelState(acct: Address, isTop: boolean): Promise<{ breakdown: { perLevel: bigint[]; unlockedLevels: number }; inProgress: boolean }> {
     try {
       const teamEngine = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "teamEngine" });
-      // Paged: one page costs about one claim, so it stays under RPC gas caps for any team size (summed per level)
-      const perLevel: bigint[] = [];
-      let unlockedLevels = 0;
-      for (let offset = 0n; ; ) {
-        const [lv, unlocked, next] = await publicClient.readContract({
-          address: teamEngine, abi: teamEngineAbi, functionName: "previewLevelIncomePage", args: [acct, offset, LEVEL_PREVIEW_PAGE],
-        });
-        lv.forEach((v, i) => (perLevel[i] = (perLevel[i] ?? 0n) + v));
-        unlockedLevels = Number(unlocked);
-        if (next === 0n) break;
-        offset = next;
-      }
-      const cursor = await publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelClaimCursor", args: [acct] });
-      // A sponsor whose working cap is full returns early and keeps the old cursor: nothing is left to continue then
-      const headroom = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n);
-      return { breakdown: { perLevel, unlockedLevels }, inProgress: cursor > 0n && headroom > 0n };
+      const [ledgerFromTeam, rates] = await Promise.all([
+        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelLedger" }).catch(() => levelLedgerAddress),
+        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "getLevelIncome" }).catch(() => [] as readonly number[]),
+      ]);
+      const ledgerAddr = ledgerFromTeam && ledgerFromTeam !== "0x0000000000000000000000000000000000000000" ? ledgerFromTeam : levelLedgerAddress;
+      const [[perLevelFull, to], qualCount, headroom, latestBlock] = await Promise.all([
+        publicClient.readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "previewLevels", args: [acct] }),
+        publicClient.readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "qualCount", args: [acct] }).catch(() => 0n),
+        publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getUserWorkingCapHeadroom", args: [acct] }).catch(() => 0n),
+        publicClient.getBlock({ blockTag: "latest" }).catch(() => null),
+      ]);
+      const levelCount = isTop ? 3 : (rates.length > 0 ? rates.length : 10);
+      const perLevel = perLevelFull.slice(0, levelCount).map((v) => v);
+      const unlockedLevels = isTop ? 3 : Number(qualCount);
+      const hasMoreSpan = latestBlock != null && to > 0n && to < latestBlock.timestamp && perLevel.some((v) => v > 0n);
+      return { breakdown: { perLevel, unlockedLevels }, inProgress: hasMoreSpan && headroom > 0n };
     } catch {
       return { breakdown: { perLevel: [], unlockedLevels: 0 }, inProgress: false };
     }

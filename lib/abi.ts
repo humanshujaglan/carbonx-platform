@@ -116,14 +116,21 @@ export const teamEngineAbi = parseAbi([
   // Rank activation conditions, set by the contract owner and read live (never hardcode them)
   "function rankSalaryConfigs(uint256 rank) view returns (uint128 teamBusinessRequired, uint128 selfStakeRequired, uint16 durationWeeks, uint16 rewardPercentageBps)",
   "function rankDirectBusinessRequired(uint256 rank) view returns (uint256)",
-  // Level income settled per direct: downline ROI basis already paid on, and the forfeited part of it
+  // Level income settled per direct (pre-cutover L1 history)
   "function sponsorSettledYieldCheckpoint(address sponsor, address downline) view returns (uint256)",
   "function sponsorSettledForfeitCheckpoint(address sponsor, address downline) view returns (uint256)",
-  // Level income is settled from live yield: no downline accrual needed. Cursor > 0 means a claim stopped early and must be repeated
-  "function previewLevelIncome(address sponsor) view returns (uint256[] perLevel, uint256 unlockedLevels)",
-  // Same preview one page at a time (big teams: the one-call preview needs more gas than an RPC allows). next = 0: done
-  "function previewLevelIncomePage(address sponsor, uint256 offset, uint256 count) view returns (uint256[] perLevel, uint256 unlockedLevels, uint256 next)",
-  "function levelClaimCursor(address user) view returns (uint256)",
+  "function levelLedger() view returns (address)",
+  "function getLevelIncome() view returns (uint16[])",
+]);
+
+/** Streaming level-income ledger (`teamEngine.levelLedger()`). */
+export const levelLedgerAbi = parseAbi([
+  "function preview(address up) view returns (uint256 gross, uint256 to)",
+  "function previewLevels(address up) view returns (uint256[] perLevel, uint256 to)",
+  "function qualCount(address up) view returns (uint256)",
+  "function inRescue() view returns (bool)",
+  "function lastClaim(address up) view returns (uint256)",
+  "event LevelClaimed(address indexed upline, uint256 from, uint256 to, uint256 gross)",
 ]);
 
 export const lhrEngineAbi = parseAbi([

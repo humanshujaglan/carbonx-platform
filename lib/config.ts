@@ -14,7 +14,8 @@ export const usdtAddress: Address = getAddress("0x55d398326f99059fF7754852469990
 export const pairAddress: Address = getAddress("0x85fB13EB12200405CAAF92892da5503E3F8E1B73"); // CARBONX/USDT PancakeSwap
 export const oracleAddress: Address = getAddress("0xb3158005a0E5fE8Ef7272563343a752DD9B0F7E3"); // TwapOracle proxy
 export const dexRouterAddress: Address = getAddress("0x4b9e2024616b709bdc262ad3FC6A6BCF08897189"); // PlatformDexRouter proxy
-export const viewAddress: Address = getAddress("0x8B9aCDbbE611281D6D022aD058926572dA70D210");
+export const viewAddress: Address = getAddress("0xA3553D347fB30B65B061198AdAc0879c9aeB782B");
+export const levelLedgerAddress: Address = getAddress("0xdacdC52A60Ebb26B053D79C43bd8A06a63c554bf");
 export const lhrAddress: Address = getAddress("0x5170add1138cae0c29eaDbBC47388d0F15cB2518"); // LHRRoutingEngine proxy
 export const pancakeRouterAddress: Address = getAddress("0x10ED43C718714eb63d5aA57B78B54704E256024E");
 
