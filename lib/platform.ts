@@ -351,10 +351,15 @@ export async function fetchPlatformData(account?: Address): Promise<{
           .catch(() => [] as Address[]),
         loadRewardPoolWins(acct),
         // Level income has no stored balance: preview what a harvest would credit
-        publicClient
-          .simulateContract({ account: acct, address: pAddr, abi: harvestPreviewAbi, functionName: "harvestLevelIncome" })
-          .then(({ result }) => result[1])
-          .catch(() => 0n),
+        isTopId
+          ? publicClient
+              .readContract({ address: levelLedgerAddress, abi: levelLedgerAbi, functionName: "preview", args: [acct] })
+              .then(([gross]) => gross)
+              .catch(() => 0n)
+          : publicClient
+              .simulateContract({ account: acct, address: pAddr, abi: harvestPreviewAbi, functionName: "harvestLevelIncome" })
+              .then(({ result }) => result[1])
+              .catch(() => 0n),
         loadRankSalary(acct, currentRank),
         loadRankRequirement(targetRank(currentRank)),
         loadDirectIncome(acct),

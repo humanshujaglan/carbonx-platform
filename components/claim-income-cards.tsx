@@ -198,8 +198,8 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                       holds $100 or more (Level 1 too) and stays open for good; it pays from the day it opened. It is
                       worked out live from time, so your downline does not need to do anything: claim it from the
                       Withdraw page and every open level is paid to your working balance. Days while your working cap
-                      is full are not paid, it stops when a package caps out, and days in the Rescue liquidity tier are
-                      not paid.
+                      is full are not paid, it stops when a package caps out, and claims are paused while in the Rescue
+                      liquidity tier (staying claimable after).
                     </p>
                     <SheetBlock title="Your team">
                       <dl>
@@ -208,18 +208,26 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                         <Row label="Open levels" value={`${user?.levelBreakdown.unlockedLevels ?? 0} of ${user?.levelBreakdown.perLevel.length || 10}`} />
                         <Row label="Ready to collect" value={user ? usd(user.levelIncomeHarvestable) : "$0"} />
                         {user && user.levelBreakdown.perLevel.length > 0 && (
-                          <Row label="Pending, all levels" value={usd(user.levelBreakdown.perLevel.reduce((s, v) => s + v, 0n))} />
+                          <Row label="Pending, open levels" value={usd(user.levelBreakdown.perLevel.reduce((s, v) => s + v, 0n))} />
                         )}
-                        {user?.levelClaimInProgress && <Row label="Claim status" value="Claim again to continue" accent />}
+                        {user?.levelClaimInProgress && <Row label="Claim status" value="More periods available: claim again" accent />}
                       </dl>
                     </SheetBlock>
                     {(user?.levelBreakdown.perLevel.length ?? 0) > 0 && (
-                      <SheetBlock title="By level">
+                      <SheetBlock title={user?.isTopId ? "By class" : "By level"}>
                         <dl>
                           {user!.levelBreakdown.perLevel.map((v, i) => (
                             <Row
                               key={i}
-                              label={`Level ${i + 1}${i + 1 > user!.levelBreakdown.unlockedLevels ? " (locked)" : ""}`}
+                              label={
+                                user?.isTopId
+                                  ? i === 0
+                                    ? "Class 1 (Direct)"
+                                    : i === 1
+                                    ? "Class 2 (Depth 2-30)"
+                                    : "Class 3 (Depth 31-50)"
+                                  : `Level ${i + 1}${i + 1 > user!.levelBreakdown.unlockedLevels ? " (locked)" : ""}`
+                              }
                               value={usd(v)}
                             />
                           ))}
