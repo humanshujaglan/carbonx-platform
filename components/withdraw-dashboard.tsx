@@ -84,7 +84,7 @@ export function WithdrawDashboard({
   // Incomes that are claimed first: they land in your working balance (or rank balance), then get withdrawn
   const claimItems: Item[] = [
     { id: "direct", icon: Profile2User, name: "Direct Income", amount: user ? toUsd(user.pendingDirectBonusAvailable) : 0, note: "Goes to your working balance", label: "Claiming Direct Income...", call: { fn: "accrueUserROI", args: account ? [account] : [] } },
-    { id: "referral", icon: Share, name: "Level Income", amount: user ? toUsd(user.levelIncomeHarvestable) : 0, note: user?.levelClaimInProgress ? "More periods available: claim again to continue" : "Goes to your working balance", label: "Claiming Level Income...", call: user?.isTopId ? { fn: "harvestTopIdDownlinesBatch", args: [[]] } : { fn: "harvestLevelIncome" } },
+    { id: "referral", icon: Share, name: "Level Income", amount: user ? toUsd(user.levelIncomeHarvestable) : 0, note: market?.levelInRescue ? "Paused in Rescue tier (claimable after)" : user?.levelClaimInProgress ? "More periods available: claim again to continue" : "Goes to your working balance", label: "Claiming Level Income...", call: user?.isTopId ? { fn: "harvestTopIdDownlinesBatch", args: [[]] } : { fn: "harvestLevelIncome" } },
     { id: "pool", icon: SecuritySafe, name: "Reward Pool", amount: toUsd(poolWins.reduce((s, w) => s + w.amount, 0n)), note: "Goes to your working balance", label: "Claiming Reward Pool...", call: { fn: "claimRewardPool" } },
   ];
 
@@ -133,6 +133,7 @@ export function WithdrawDashboard({
 
   function cardHint(i: Item) {
     if (!user) return null;
+    if (i.id === "referral" && market?.levelInRescue) return "Paused in Rescue tier";
     if (isPaidOut(i.id) && lockFor(i.id)) return `Opens ${dateTime(lockFor(i.id))}`;
     const claimable = i.claimable ?? i.amount;
     if (claimable !== undefined && claimable === 0) return "Nothing to claim yet";

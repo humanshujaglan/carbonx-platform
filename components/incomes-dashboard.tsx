@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatUnits, type Address } from "viem";
+import { formatUnits } from "viem";
 import { platformAbi } from "@/lib/abi";
-import { LockType, viewAddress } from "@/lib/config";
+import { LockType } from "@/lib/config";
 import { shortAddr, usd } from "@/lib/format";
 import {
   CAP_MULTIPLIER,
@@ -16,19 +16,17 @@ import {
   cyclePosition,
   deltaBpsSinceCheckpoint,
   flexDailyBps,
+  flexScheduleParams,
   lockedDailyUsd,
   lockedGain,
 } from "@/lib/roi";
-import { publicClient, type PlatformAddresses, type PlatformMarket, type PlatformUser } from "@/lib/platform";
+import type { PlatformAddresses, PlatformMarket, PlatformUser } from "@/lib/platform";
 import type { NavTab } from "./header";
 import { CardHeader, Notice, Row, Spinner, useTx } from "./ui";
 import { InfoSheet, SheetBlock } from "./info-sheet";
 import { useWallet } from "./wallet";
 import { IncomeSubTabs, type IncomeSubTabId } from "./income-sub-tabs";
 import { Hierarchy } from "iconsax-react";
-
-const TOP_ID_MATCH_DEPTH = 50;
-const TOP_ID_BATCH = 50;
 
 /**
  * Streams live ROI, Booster and Level income using the same schedules the contracts apply:
@@ -86,16 +84,18 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
     if (pos.lockType === LockType.FLEXIBLE || pos.lockType === LockType.REINVEST || pos.lockType === LockType.LOCKED_50) {
       const isHybrid = pos.lockType === LockType.LOCKED_50;
       const flexPrincipal = isHybrid ? principal / 2 : principal;
+      const flexCapUsd = pos.maxCap > 0n ? toUsd(pos.maxCap) / (isHybrid ? 2 : 1) : flexPrincipal * CAP_MULTIPLIER;
       // Hybrid flex half caps at 1.25x of the full principal (= 2.5x of its half)
-      const room = Math.max(0, flexPrincipal * CAP_MULTIPLIER - toUsd(isHybrid ? pos.flexRoiAccrued : pos.roiAccrued));
-      const cycleStart = user?.roiCycleStartTime || pos.createdAt;
-      const elapsed = Math.max(0, t - cycleStart);
+      const room = Math.max(0, flexCapUsd - toUsd(isHybrid ? pos.flexRoiAccrued : pos.roiAccrued));
+      const cycleStart = Math.max(user?.roiCycleStartTime || 0, pos.createdAt);
+      const { tier, elapsed, speed } = flexScheduleParams(lhrTier, Math.max(0, t - cycleStart));
       flexElapsed ??= elapsed;
-      const delta = (flexPrincipal * deltaBpsSinceCheckpoint(lhrTier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
-      const settled = (flexPrincipal * deltaBpsSinceCheckpoint(lhrTier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps, 1, false)) / 10_000;
-      flexUnaccrued += Math.min(delta, room);
-      flexSettled += Math.min(settled, room);
-      if (delta < room) roiPerSecUsd += (flexPrincipal * flexDailyBps(lhrTier, elapsed)) / 10_000 / DAY_SECONDS;
+      const delta = (flexPrincipal * deltaBpsSinceCheckpoint(tier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
+      const settled = (flexPrincipal * deltaBpsSinceCheckpoint(tier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps, 1, false)) / 10_000;
+      const unaccruedFromView = !isHybrid && pos.liveAccruedRoi > pos.roiAccrued ? toUsd(pos.liveAccruedRoi - pos.roiAccrued) : 0;
+      flexUnaccrued += Math.min(Math.max(delta, unaccruedFromView), room);
+      flexSettled += Math.min(Math.max(settled, unaccruedFromView), room);
+      if (delta < room) roiPerSecUsd += (flexPrincipal * flexDailyBps(tier, elapsed) * speed) / 10_000 / DAY_SECONDS;
     }
 
     if ((pos.lockType === LockType.LOCKED_100 || pos.lockType === LockType.LOCKED_50) && pos.lockedAt > 0) {
@@ -157,13 +157,15 @@ export function useLiveIncomeStreams(user?: PlatformUser, lhrTier = 0) {
   const settledRank = toUsd((user?.rankIncomePending ?? 0n) + (user?.rankSalary.totalClaimable ?? 0n));
 
   const position = flexElapsed !== undefined ? cyclePosition(flexElapsed) : undefined;
+  const effectiveFlexTier = flexScheduleParams(lhrTier, 0).tier;
+  const effectiveFlexSpeed = flexScheduleParams(lhrTier, 0).speed;
   // Booster runs on its own 30-day / 6-slot schedule, measured from the booster start above
   const boosterElapsed = boosterStart > 0 ? Math.max(0, t - boosterStart) : undefined;
   const boosterPosition = boosterElapsed !== undefined ? cyclePosition(boosterElapsed) : undefined;
   const roiSchedule = {
     cycleDay: position ? position.day + 1 : undefined,
     slot: position ? position.slot + 1 : undefined,
-    flexDailyPct: flexDailyBps(lhrTier, flexElapsed ?? 0) / 100,
+    flexDailyPct: (flexDailyBps(effectiveFlexTier, flexElapsed ?? 0) * effectiveFlexSpeed) / 100,
     boosterCycleDay: boosterPosition ? boosterPosition.day + 1 : undefined,
     boosterSlot: boosterPosition ? boosterPosition.slot + 1 : undefined,
     boosterDailyPct: (flexDailyBps(isTopId ? 0 : lhrTier, boosterElapsed ?? 0, BOOSTER_SLOT_BPS) * share) / 100,
@@ -284,47 +286,19 @@ export function IncomesDashboard({
 
   const poolWinTotal = (user?.rewardPoolWins ?? []).reduce((sum, w) => sum + w.amount, 0n);
 
-  // Top ID deep match: levels 2-50 pay 5% (L2-30) / 3% (L31-50) of each downline's ROI. They settle when that
-  // downline's ROI accrues; this settles the rest in batches of 50 (the contract's limit), walking the tree
-  // breadth-first from the Top ID and moving a cursor forward on every run.
-  const [matchCursor, setMatchCursor] = useState(0);
+  // Top ID deep match: LevelLedger settles all 3 classes (L1 10%, L2-30 5%, L31-50 3%) in one call.
   async function settleDeepMatch() {
     if (!addresses || !account) return;
     await tx.run(
       "Settling Deep Match...",
-      async () => {
-        const batch: Address[] = [];
-        let level: Address[] = [account];
-        let seen = 0;
-        for (let depth = 1; depth <= TOP_ID_MATCH_DEPTH && level.length > 0 && batch.length < TOP_ID_BATCH; depth++) {
-          level = (
-            await Promise.all(
-              level.map((a) =>
-                publicClient
-                  .readContract({ address: viewAddress, abi: platformAbi, functionName: "getDirectDownlines", args: [a] })
-                  .catch(() => [] as Address[])
-              )
-            )
-          ).flat() as Address[];
-          // Level 1 is the normal 10% sponsor reward; the match starts at level 2.
-          if (depth < 2) continue;
-          for (const a of level) {
-            if (seen++ >= matchCursor && batch.length < TOP_ID_BATCH) batch.push(a);
-          }
-        }
-        if (batch.length === 0) {
-          setMatchCursor(0);
-          throw new Error("No level 2-50 downlines left to settle. Starting over next time.");
-        }
-        setMatchCursor((c) => c + batch.length);
-        return write({
+      () =>
+        write({
           address: addresses.platform,
           abi: platformAbi,
           functionName: "harvestTopIdDownlinesBatch",
-          args: [batch],
-        });
-      },
-      () => <span>Deep match settled for the next downlines.</span>
+          args: [[]],
+        }),
+      () => <span>Deep match settled into your working balance.</span>
     );
   }
 
@@ -350,9 +324,10 @@ export function IncomesDashboard({
                       Level income from your team on a fixed 15% per 30 days basis of each downline package: Level 1
                       10%, Level 2 5%, Level 3 4%, Levels 4-5 3%, Levels 6-10 2%. Level N opens with your Nth direct
                       who holds $100 or more (Level 1 too) and never closes again; it pays from the day it opened.
-                      Level 1 is also credited whenever your directs&apos; ROI is accrued, all levels when you claim.
-                      Days while your working cap is full are not paid, it stops when a package caps out, and days in
-                      the Rescue liquidity tier are not paid.
+                      It is worked out live from time, so your downline does not need to do anything: all open levels
+                      settle into your working balance when you claim. Days while your working cap is full are not paid,
+                      it stops when a package caps out, and claims are paused while in the Rescue liquidity tier
+                      (staying claimable after).
                     </p>
                     {isTopId && (
                       <SheetBlock title="Top ID deep match">
@@ -362,8 +337,7 @@ export function IncomesDashboard({
                           <Row label="Levels 31-50" value="3% of each downline's ROI" accent />
                         </dl>
                         <p>
-                          Paid to your working balance whenever a downline&apos;s ROI is settled, whatever your cap.
-                          Use Settle Deep Match to settle downlines in batches of 50.
+                          Settled directly into your working balance from LevelLedger in one call, whatever your cap.
                         </p>
                       </SheetBlock>
                     )}

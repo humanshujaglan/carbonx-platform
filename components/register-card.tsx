@@ -154,7 +154,7 @@ export function RegisterCard({
           <input
             id="amount-input"
             type="number"
-            min="50"
+            min="10"
             step="10"
             value={amountStr}
             onChange={(e) => setAmountStr(e.target.value)}

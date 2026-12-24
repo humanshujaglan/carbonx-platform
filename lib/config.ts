@@ -2,7 +2,8 @@ import { type Address, type Chain, getAddress } from "viem";
 import { bsc } from "viem/chains";
 
 // CarbonX v3 runs on BSC mainnet only. Token, pair, oracle, dex router and LHR are the v2 contracts (reused);
-// platform (hub) and view are the v3 contracts. Engines are read from the hub at runtime.
+// platform (hub) and satellites are the v3 contracts. Cutover-2 engines are read from the hub at runtime, with
+// updated fallback addresses for PlatformView and LevelLedger below.
 export const chain: Chain = bsc;
 export const rpcUrl = "https://bsc-dataseed.bnbchain.org";
 /** RPC used only for historical log queries (the main RPC rejects them). Must allow ~49k block ranges. */
@@ -14,8 +15,8 @@ export const usdtAddress: Address = getAddress("0x55d398326f99059fF7754852469990
 export const pairAddress: Address = getAddress("0x85fB13EB12200405CAAF92892da5503E3F8E1B73"); // CARBONX/USDT PancakeSwap
 export const oracleAddress: Address = getAddress("0xb3158005a0E5fE8Ef7272563343a752DD9B0F7E3"); // TwapOracle proxy
 export const dexRouterAddress: Address = getAddress("0x4b9e2024616b709bdc262ad3FC6A6BCF08897189"); // PlatformDexRouter proxy
-export const viewAddress: Address = getAddress("0xA3553D347fB30B65B061198AdAc0879c9aeB782B");
-export const levelLedgerAddress: Address = getAddress("0xdacdC52A60Ebb26B053D79C43bd8A06a63c554bf");
+export const viewAddress: Address = getAddress("0xD001b5b2A903658f2b77AAEFd3522B8Bf3788C5C"); // PlatformView (cutover-2)
+export const levelLedgerAddress: Address = getAddress("0xC35cc364CF4C18A2380CC6a298fF534cB5CC2846"); // LevelLedger (cutover-2)
 export const lhrAddress: Address = getAddress("0x5170add1138cae0c29eaDbBC47388d0F15cB2518"); // LHRRoutingEngine proxy
 export const pancakeRouterAddress: Address = getAddress("0x10ED43C718714eb63d5aA57B78B54704E256024E");
 

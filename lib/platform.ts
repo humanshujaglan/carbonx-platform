@@ -50,6 +50,8 @@ export type PlatformAddresses = {
   view: Address;
   lhr: Address;
   dexRouter: Address;
+  /** Streaming level-income ledger (`teamEngine.levelLedger()`). */
+  levelLedger: Address;
   /** Payout engine holding the reward pool ledger. */
   rewardPool: Address;
 };
@@ -134,6 +136,8 @@ export type PlatformUser = {
   levelBreakdown: { perLevel: bigint[]; unlockedLevels: number };
   /** True when the last claim stopped early (large team): claim again to continue. */
   levelClaimInProgress: boolean;
+  /** Maximum simultaneous vesting schedules allowed by PayoutEngine (`withdrawalConfig.maxVestingSchedules`). */
+  maxVestingSchedules: number;
   /** Neon reward pool cycles this user won and has not claimed yet (poolType 1 is the only pool). */
   rewardPoolWins: { poolType: 1; cycleId: bigint; amount: bigint }[];
   /** Every reward pool win in the cycles looked at, claimed or not. */
@@ -194,6 +198,8 @@ export type PlatformMarket = {
   rewardPoolEngine?: Address;
   /** USDT the LHR engine holds for CARB buybacks. */
   buybackPoolUSDT: bigint;
+  /** True when LevelLedger claims are paused due to Rescue tier (`levelLedger.inRescue()`). */
+  levelInRescue: boolean;
 };
 
 // Fallback preview data
@@ -206,12 +212,11 @@ function getEmptyMarket(): PlatformMarket {
     rewardPoolAccumulated: 0n,
     rewardPoolLiabilities: 0n,
     buybackPoolUSDT: 0n,
+    levelInRescue: false,
   };
 }
 
 const ZERO = "0x0000000000000000000000000000000000000000" as Address;
-/** Team members per level-preview page: the same 40 a claim settles (~12M gas per page at 4,000 members). */
-const LEVEL_PREVIEW_PAGE = 40n;
 /** Cheap membership check (one eth_call), used to decide between Login and Register before any heavy fetch. */
 export async function fetchIsRegistered(account: Address): Promise<boolean> {
   const u = await publicClient.readContract({ address: platformAddress, abi: platformAbi, functionName: "getUser", args: [account] });
@@ -230,18 +235,21 @@ export async function fetchPlatformData(account?: Address): Promise<{
   let oracleAddr = oracleAddress;
   let topIdAddr = ZERO;
   let poolEngine: Address | undefined;
+  let teamEngineAddr: Address | undefined;
+  let ledgerAddr: Address = levelLedgerAddress;
   let totalActive: bigint | undefined;
   let lhrTier = 0;
 
   // Everything below depends on these platform reads, so they go first (one parallel round)
   try {
-    const [uToken, cToken, tId, tActive, tier, pe] = await Promise.all([
+    const [uToken, cToken, tId, tActive, tier, pe, te] = await Promise.all([
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "usdtToken" }).catch(() => usdtAddr),
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "carbonToken" }).catch(() => carbAddr),
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "topId" }).catch(() => topIdAddr),
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "totalPlatformActiveDeposit" }).catch(() => undefined),
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "getActiveLhrTier" }).catch(() => 0),
       publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "payoutEngine" }).catch(() => undefined),
+      publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "teamEngine" }).catch(() => undefined),
     ]);
 
     usdtAddr = uToken;
@@ -250,6 +258,13 @@ export async function fetchPlatformData(account?: Address): Promise<{
     totalActive = tActive;
     lhrTier = Number(tier);
     if (pe && pe !== ZERO) poolEngine = pe;
+    if (te && te !== ZERO) {
+      teamEngineAddr = te;
+      const fromTeam = await publicClient
+        .readContract({ address: te, abi: teamEngineAbi, functionName: "levelLedger" })
+        .catch(() => ZERO);
+      if (fromTeam && fromTeam !== ZERO) ledgerAddr = fromTeam;
+    }
   } catch {}
 
   // User data and market data load side by side
@@ -353,7 +368,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         // Level income has no stored balance: preview what a harvest would credit
         isTopId
           ? publicClient
-              .readContract({ address: levelLedgerAddress, abi: levelLedgerAbi, functionName: "preview", args: [acct] })
+              .readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "preview", args: [acct] })
               .then(([gross]) => gross)
               .catch(() => 0n)
           : publicClient
@@ -410,6 +425,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
         levelIncomeEarned: levelIncomeSettled + levelIncomeHarvestable,
         levelBreakdown: levelState.breakdown,
         levelClaimInProgress: levelState.inProgress,
+        maxVestingSchedules: withdrawalCfg ? Number(withdrawalCfg[6]) : 10,
         rewardPoolWins: poolWins.filter((w) => !w.claimed),
         rewardPoolEarned: poolWins.reduce((s, w) => s + w.amount, 0n),
         rankSalary,
@@ -436,12 +452,9 @@ export async function fetchPlatformData(account?: Address): Promise<{
   // Per-level pending amounts and claim progress live on LevelLedger (`teamEngine.levelLedger()`).
   async function loadLevelState(acct: Address, isTop: boolean): Promise<{ breakdown: { perLevel: bigint[]; unlockedLevels: number }; inProgress: boolean }> {
     try {
-      const teamEngine = await publicClient.readContract({ address: pAddr, abi: platformAbi, functionName: "teamEngine" });
-      const [ledgerFromTeam, rates] = await Promise.all([
-        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "levelLedger" }).catch(() => levelLedgerAddress),
-        publicClient.readContract({ address: teamEngine, abi: teamEngineAbi, functionName: "getLevelIncome" }).catch(() => [] as readonly number[]),
-      ]);
-      const ledgerAddr = ledgerFromTeam && ledgerFromTeam !== "0x0000000000000000000000000000000000000000" ? ledgerFromTeam : levelLedgerAddress;
+      const rates = teamEngineAddr
+        ? await publicClient.readContract({ address: teamEngineAddr, abi: teamEngineAbi, functionName: "getLevelIncome" }).catch(() => [] as readonly number[])
+        : ([] as readonly number[]);
       const [[perLevelFull, to], qualCount, headroom, latestBlock] = await Promise.all([
         publicClient.readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "previewLevels", args: [acct] }),
         publicClient.readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "qualCount", args: [acct] }).catch(() => 0n),
@@ -450,7 +463,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
       ]);
       const levelCount = isTop ? 3 : (rates.length > 0 ? rates.length : 10);
       const perLevel = perLevelFull.slice(0, levelCount).map((v) => v);
-      const unlockedLevels = isTop ? 3 : Number(qualCount);
+      const unlockedLevels = isTop ? 3 : Math.min(levelCount, Number(qualCount));
       const hasMoreSpan = latestBlock != null && to > 0n && to < latestBlock.timestamp && perLevel.some((v) => v > 0n);
       return { breakdown: { perLevel, unlockedLevels }, inProgress: hasMoreSpan && headroom > 0n };
     } catch {
@@ -639,6 +652,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
     view: viewAddress,
     lhr: lhrAddress,
     dexRouter: dexRouterAddress,
+    levelLedger: ledgerAddr,
     rewardPool: poolEngine ?? pAddr,
   };
 
@@ -680,9 +694,14 @@ export async function fetchPlatformData(account?: Address): Promise<{
     spotPrice = (usdtReserve * 10n ** 18n) / carbReserve;
   }
 
-  const buybackPoolUSDT = await publicClient
-    .readContract({ address: lhrAddress, abi: lhrEngineAbi, functionName: "buybackPoolUSDT" })
-    .catch(() => 0n);
+  const [buybackPoolUSDT, ledgerInRescue] = await Promise.all([
+    publicClient
+      .readContract({ address: lhrAddress, abi: lhrEngineAbi, functionName: "buybackPoolUSDT" })
+      .catch(() => 0n),
+    publicClient
+      .readContract({ address: ledgerAddr, abi: levelLedgerAbi, functionName: "inRescue" })
+      .catch(() => false),
+  ]);
 
   const market: PlatformMarket = {
     spotPrice,
@@ -699,6 +718,7 @@ export async function fetchPlatformData(account?: Address): Promise<{
     rewardPoolLiabilities,
     rewardPoolEngine: poolEngine,
     buybackPoolUSDT,
+    levelInRescue: lhrTier === 4 || Boolean(ledgerInRescue),
   };
 
   const user = await userPromise;

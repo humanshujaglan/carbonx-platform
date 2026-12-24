@@ -4,6 +4,15 @@ import { useState } from "react";
 import { BottomSheet } from "./info-sheet";
 import { Row, Spinner } from "./ui";
 import { explorerUrl } from "@/lib/config";
+import {
+  canvasToPngBlob,
+  cardFont,
+  createCarbonXCardCanvas,
+  drawCardFooter,
+  drawDetailsCard,
+  sharePngBlob,
+  shortenHex,
+} from "@/lib/share-image";
 
 export type InvestReceiptData = {
   hash: string;
@@ -13,40 +22,13 @@ export type InvestReceiptData = {
   date: Date;
 };
 
-const shorten = (s: string, head = 10, tail = 8) => (s.length > head + tail + 3 ? `${s.slice(0, head)}…${s.slice(-tail)}` : s);
 const fmtAmount = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const fmtDate = (d: Date) =>
   d.toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** Draws the receipt straight onto a canvas so the shared image needs no DOM-capture library. */
 function drawReceipt(r: InvestReceiptData): Promise<Blob> {
-  const W = 800;
-  const H = 1100;
-  const scale = 2;
-  const canvas = document.createElement("canvas");
-  canvas.width = W * scale;
-  canvas.height = H * scale;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return Promise.reject(new Error("Canvas not supported"));
-  ctx.scale(scale, scale);
-
-  const font = (size: number, weight = 400) => `${weight} ${size}px ui-sans-serif, system-ui, -apple-system, sans-serif`;
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, "#0b110d");
-  bg.addColorStop(1, "#040705");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  const glow = ctx.createRadialGradient(W / 2, 230, 10, W / 2, 230, 360);
-  glow.addColorStop(0, "rgba(31,224,58,0.28)");
-  glow.addColorStop(1, "rgba(31,224,58,0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, 560);
-
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#6df585";
-  ctx.font = font(30, 700);
-  ctx.fillText("CarbonX", W / 2, 90);
+  const { canvas, ctx, W, H } = createCarbonXCardCanvas(800, 1100);
 
   // Success tick
   ctx.beginPath();
@@ -63,46 +45,27 @@ function drawReceipt(r: InvestReceiptData): Promise<Blob> {
   ctx.lineTo(W / 2 + 24, 184);
   ctx.stroke();
 
+  ctx.textAlign = "center";
   ctx.fillStyle = "#b9c2bc";
-  ctx.font = font(24);
+  ctx.font = cardFont(24);
   ctx.fillText("Investment successful", W / 2, 305);
   ctx.fillStyle = "#ffffff";
-  ctx.font = font(76, 700);
+  ctx.font = cardFont(76, 700);
   ctx.fillText(fmtAmount(r.amountUsd), W / 2, 395);
   ctx.fillStyle = "#8f9a93";
-  ctx.font = font(22);
+  ctx.font = cardFont(22);
   ctx.fillText("USDT", W / 2, 432);
 
-  // Details card
   const x = 60;
   const w = W - 120;
-  ctx.fillStyle = "#101813";
-  ctx.beginPath();
-  ctx.roundRect(x, 480, w, 490, 28);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,0.07)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  const rows: [string, string][] = [
-    ["Plan", r.plan],
-    ["Date", fmtDate(r.date)],
-    ["Network", "BNB Smart Chain"],
-    ...(r.account ? ([["Wallet", shorten(r.account, 8, 6)]] as [string, string][]) : []),
-    ["Status", "Confirmed"],
+  const rows = [
+    { label: "Plan", value: r.plan },
+    { label: "Date", value: fmtDate(r.date) },
+    { label: "Network", value: "BNB Smart Chain" },
+    ...(r.account ? [{ label: "Wallet", value: shortenHex(r.account, 8, 6) }] : []),
+    { label: "Status", value: "Confirmed", color: "#1fe03a" },
   ];
-  let y = 540;
-  for (const [label, value] of rows) {
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#8f9a93";
-    ctx.font = font(22);
-    ctx.fillText(label, x + 36, y);
-    ctx.textAlign = "right";
-    ctx.fillStyle = label === "Status" ? "#1fe03a" : "#ffffff";
-    ctx.font = font(22, 500);
-    ctx.fillText(value, x + w - 36, y);
-    y += 62;
-  }
+  const y = drawDetailsCard(ctx, x, 480, w, 490, rows);
 
   // Transaction hash, split over two lines so the full value fits
   ctx.strokeStyle = "rgba(255,255,255,0.07)";
@@ -112,7 +75,7 @@ function drawReceipt(r: InvestReceiptData): Promise<Blob> {
   ctx.stroke();
   ctx.textAlign = "left";
   ctx.fillStyle = "#8f9a93";
-  ctx.font = font(22);
+  ctx.font = cardFont(22);
   ctx.fillText("Transaction hash", x + 36, y + 8);
   ctx.fillStyle = "#ffffff";
   ctx.font = "500 21px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -120,17 +83,8 @@ function drawReceipt(r: InvestReceiptData): Promise<Blob> {
   ctx.fillText(r.hash.slice(0, mid), x + 36, y + 50);
   ctx.fillText(r.hash.slice(mid), x + 36, y + 82);
 
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#8f9a93";
-  ctx.font = font(20);
-  ctx.fillText("Verify on the blockchain explorer using this hash", W / 2, 1030);
-  ctx.fillStyle = "#6df585";
-  ctx.font = font(22, 600);
-  ctx.fillText("carbonx · powered by BNB Smart Chain", W / 2, 1068);
-
-  return new Promise((resolve, reject) =>
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Could not create image"))), "image/png")
-  );
+  drawCardFooter(ctx, W, H, "Verify on the blockchain explorer using this hash");
+  return canvasToPngBlob(canvas);
 }
 
 export function InvestReceiptModal({ receipt, onClose }: { receipt?: InvestReceiptData; onClose: () => void }) {
@@ -152,17 +106,7 @@ export function InvestReceiptModal({ receipt, onClose }: { receipt?: InvestRecei
     setError(undefined);
     try {
       const blob = await drawReceipt(shown);
-      const file = new File([blob], `carbonx-investment-${shown.hash.slice(2, 10)}.png`, { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: "CarbonX investment receipt" });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = file.name;
-        a.click();
-        URL.revokeObjectURL(url);
-      }
+      await sharePngBlob(blob, `carbonx-investment-${shown.hash.slice(2, 10)}.png`, "CarbonX investment receipt");
     } catch (err) {
       // User dismissing the share sheet is not an error
       if (!(err instanceof DOMException && err.name === "AbortError")) setError("Could not create the image. Try again.");

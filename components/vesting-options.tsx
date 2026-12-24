@@ -43,7 +43,7 @@ export function VestingOptions({
         <span className="font-semibold text-neon-soft">
           ${netUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
         </span>{" "}
-        ({100 - selected.deductionPct}%) in CARB at spot price, released over {selected.duration}. Max 3 active vesting schedules.
+        ({100 - selected.deductionPct}%) in CARB at spot price, released over {selected.duration}. Max 10 active vesting schedules.
       </div>
     </div>
   );

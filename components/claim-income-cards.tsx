@@ -80,8 +80,10 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                   <InfoSheet title="Daily ROI">
                     <p>
                       Daily returns on your active packages. Flexible packages run on a 30-day cycle split into six
-                      5-day slots; the daily rate rises each slot and depends on the current liquidity tier. The cycle
-                      restarts when you withdraw ROI. Locked packages compound 0.467% per day and are paid at 2.5x.
+                      5-day slots; the daily rate rises each slot and depends on the current liquidity tier (in Rescue
+                      tier, the flex clock advances at half speed on Tier 4 rates). Claiming or buying a package starts
+                      its cycle; withdrawing ROI restarts all active cycles. Locked packages compound 0.467% per day
+                      and are paid at 2.5x.
                     </p>
                     {isTopId && user && (
                       <SheetBlock title="Top ID ROI">
@@ -206,10 +208,11 @@ export function ClaimIncomeCards({ user, market }: { user?: PlatformUser; market
                         <Row label="Active direct sponsors" value={`${user?.activeDirectCount ?? 0}`} />
                         <Row label="Total team volume" value={user ? usd(user.totalTeamBusiness) : "$0"} accent />
                         <Row label="Open levels" value={`${user?.levelBreakdown.unlockedLevels ?? 0} of ${user?.levelBreakdown.perLevel.length || 10}`} />
-                        <Row label="Ready to collect" value={user ? usd(user.levelIncomeHarvestable) : "$0"} />
+                        <Row label="Ready to collect" value={market?.levelInRescue ? "Paused (Rescue)" : user ? usd(user.levelIncomeHarvestable) : "$0"} />
                         {user && user.levelBreakdown.perLevel.length > 0 && (
                           <Row label="Pending, open levels" value={usd(user.levelBreakdown.perLevel.reduce((s, v) => s + v, 0n))} />
                         )}
+                        {market?.levelInRescue && <Row label="Rescue tier" value="Claims paused (stays claimable after)" accent />}
                         {user?.levelClaimInProgress && <Row label="Claim status" value="More periods available: claim again" accent />}
                       </dl>
                     </SheetBlock>

@@ -215,6 +215,8 @@ type PackageInput = {
   roiAccrued: bigint;
   flexRoiAccrued: bigint;
   lockRoiAccrued: bigint;
+  liveAccruedRoi?: bigint;
+  maxCap?: bigint;
   completedCycles: number;
   lastAccruedCycleBps: number;
   active: boolean;
@@ -233,6 +235,17 @@ export type PackageLiveRoi = {
 };
 
 const toUsd18 = (v: bigint) => Number(v) / 1e18;
+
+/** Effective flex tier & elapsed speed: in LHR Tier 5 (Rescue), flex uses Tier 4's schedule at 0.5x clock speed. */
+export function flexScheduleParams(lhrTier: number, wallElapsedSec: number) {
+  const isRescue = lhrTier >= 4;
+  return {
+    tier: isRescue ? 3 : clampTier(lhrTier),
+    elapsed: isRescue ? wallElapsedSec / 2 : wallElapsedSec,
+    speed: isRescue ? 0.5 : 1,
+    isRescue,
+  };
+}
 
 /**
  * Live value of one package at unix time `t`, using the same rules as the contracts.
@@ -255,7 +268,7 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
     };
   }
 
-  const capUsd = principal * CAP_MULTIPLIER;
+  const capUsd = pos.maxCap && pos.maxCap > 0n ? toUsd18(pos.maxCap) : principal * CAP_MULTIPLIER;
   if (done) {
     return { accruedUsd: toUsd18(pos.roiAccrued), dailyUsd: 0, dailyPct: 0, capUsd, schedule: "Capped out" };
   }
@@ -267,15 +280,17 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
 
   if (pos.lockType === LockType.FLEXIBLE || pos.lockType === LockType.REINVEST || isHybrid) {
     const flexPrincipal = isHybrid ? principal / 2 : principal;
+    const flexCapUsd = isHybrid ? capUsd / 2 : capUsd;
     const credited = toUsd18(isHybrid ? pos.flexRoiAccrued : pos.roiAccrued);
-    const room = Math.max(0, flexPrincipal * CAP_MULTIPLIER - credited);
-    const elapsed = Math.max(0, t - (owner.roiCycleStartTime || pos.createdAt));
-    const delta = (flexPrincipal * deltaBpsSinceCheckpoint(lhrTier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
+    const room = Math.max(0, flexCapUsd - credited);
+    const cycleStart = Math.max(owner.roiCycleStartTime || 0, pos.createdAt);
+    const { tier, elapsed, speed, isRescue } = flexScheduleParams(lhrTier, Math.max(0, t - cycleStart));
+    const delta = (flexPrincipal * deltaBpsSinceCheckpoint(tier, elapsed, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
     accruedUsd += credited + Math.min(delta, room);
-    const bps = delta < room ? flexDailyBps(lhrTier, elapsed) : 0;
+    const bps = delta < room ? flexDailyBps(tier, elapsed) * speed : 0;
     dailyUsd += (flexPrincipal * bps) / 10_000;
     const { day, slot } = cyclePosition(elapsed);
-    parts.push(`${isHybrid ? "Flex half: " : ""}Day ${day + 1}/30 · Slot ${slot + 1}/6 · ${(bps / 100).toFixed(2)}%/day`);
+    parts.push(`${isHybrid ? "Flex half: " : ""}Day ${day + 1}/30 · Slot ${slot + 1}/6 · ${(bps / 100).toFixed(2)}%/day${isRescue ? " (Rescue 0.5x)" : ""}`);
   }
 
   if ((pos.lockType === LockType.LOCKED_100 || isHybrid) && pos.lockedAt > 0) {
@@ -285,6 +300,10 @@ export function packageLiveRoi(pos: PackageInput, owner: PackageOwner, lhrTier: 
     dailyUsd += lockedDailyUsd(lockPrincipal, elapsed);
     const day = Math.min(Math.floor(elapsed / DAY_SECONDS) + 1, LOCKED_CAP_DAY);
     parts.push(`${isHybrid ? "Locked half: " : ""}Day ${day}/${LOCKED_CAP_DAY} · ${(LOCKED_DAILY_RATE * 100).toFixed(3)}% compounding`);
+  }
+
+  if (pos.liveAccruedRoi !== undefined && pos.liveAccruedRoi > 0n) {
+    accruedUsd = Math.max(accruedUsd, toUsd18(pos.liveAccruedRoi));
   }
 
   return {
@@ -308,7 +327,7 @@ export type HybridHalves = {
 /** A 50/50 package is two packages in one: a flexible half and a locked (compounding) half. Values per half. */
 export function hybridHalves(pos: PackageInput, owner: PackageOwner, lhrTier: number, t: number): HybridHalves {
   const half = toUsd18(pos.initialPrincipal) / 2;
-  const halfCapUsd = half * CAP_MULTIPLIER;
+  const halfCapUsd = pos.maxCap && pos.maxCap > 0n ? toUsd18(pos.maxCap) / 2 : half * CAP_MULTIPLIER;
   const done = !pos.active || pos.isCapped;
 
   const flexCredited = toUsd18(pos.flexRoiAccrued);
@@ -317,15 +336,24 @@ export function hybridHalves(pos: PackageInput, owner: PackageOwner, lhrTier: nu
     return { flexAccruedUsd: flexCredited, lockAccruedUsd: lockCredited, halfCapUsd, flexDailyUsd: 0, lockDailyUsd: 0 };
   }
 
-  const elapsedFlex = Math.max(0, t - (owner.roiCycleStartTime || pos.createdAt));
+  const cycleStart = Math.max(owner.roiCycleStartTime || 0, pos.createdAt);
+  const { tier, elapsed: elapsedFlex, speed } = flexScheduleParams(lhrTier, Math.max(0, t - cycleStart));
   const room = Math.max(0, halfCapUsd - flexCredited);
-  const delta = (half * deltaBpsSinceCheckpoint(lhrTier, elapsedFlex, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
-  const flexAccruedUsd = flexCredited + Math.min(delta, room);
-  const flexDailyUsd = delta < room ? (half * flexDailyBps(lhrTier, elapsedFlex)) / 10_000 : 0;
+  const delta = (half * deltaBpsSinceCheckpoint(tier, elapsedFlex, pos.completedCycles, pos.lastAccruedCycleBps)) / 10_000;
+  let flexAccruedUsd = flexCredited + Math.min(delta, room);
+  const flexDailyUsd = delta < room ? (half * flexDailyBps(tier, elapsedFlex) * speed) / 10_000 : 0;
 
   const elapsedLock = pos.lockedAt > 0 ? Math.max(0, t - pos.lockedAt) : 0;
   const lockAccruedUsd = pos.lockedAt > 0 ? Math.min(lockedGain(half, elapsedLock), halfCapUsd) : lockCredited;
   const lockDaily = pos.lockedAt > 0 ? lockedDailyUsd(half, elapsedLock) : 0;
+
+  // Include any un-accrued on-chain loyalty bonus returned by PlatformView.getPositionLiveAccruedRoi
+  if (pos.liveAccruedRoi !== undefined && pos.liveAccruedRoi > 0n) {
+    const viewTotal = toUsd18(pos.liveAccruedRoi);
+    if (viewTotal > flexAccruedUsd + lockAccruedUsd) {
+      flexAccruedUsd = Math.min(halfCapUsd, viewTotal - lockAccruedUsd);
+    }
+  }
 
   return { flexAccruedUsd, lockAccruedUsd, halfCapUsd, flexDailyUsd, lockDailyUsd: lockDaily };
 }

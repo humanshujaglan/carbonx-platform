@@ -102,9 +102,14 @@ export const harvestPreviewAbi = parseAbi([
   "function harvestLevelIncome() returns (uint256 grossAmount, uint256 approvedAmount, uint256 burnedAmount)",
 ]);
 
-/** Live flexible ROI schedule (owner-editable slots, one set per LHR tier). */
+/** Live flexible ROI schedule & per-package rules (`platform.earnEngine()`). */
 export const earnEngineAbi = parseAbi([
   "function getRoiSlots(uint8 tier) view returns (uint16[6] slots)",
+  "function pendingFlexBps(uint256 posId) view returns (uint256 deltaBps)",
+  "function getPendingRoiBonus(uint256 posId) view returns (uint256 bonus)",
+  "function positionRoiBonusAccrued(uint256 posId) view returns (uint256)",
+  "function getPositionRules(uint256 posId) view returns (uint256 roiCapBps, uint256 lockRateRay, uint256 lockCapDay)",
+  "function getPackageConfig() view returns ((uint32 roiCapBps, uint32 reinvestCapBps, uint32 lockCapDay, uint32 maxLockMonths, uint128 lockRateRay) current, uint256 configCount)",
 ]);
 
 /** Rank salary streams live on the team engine (`platform.teamEngine()`). */
@@ -128,8 +133,14 @@ export const levelLedgerAbi = parseAbi([
   "function preview(address up) view returns (uint256 gross, uint256 to)",
   "function previewLevels(address up) view returns (uint256[] perLevel, uint256 to)",
   "function qualCount(address up) view returns (uint256)",
+  "function qualified(address user) view returns (bool)",
+  "function unlockAt(address up, uint256 level) view returns (uint256)",
   "function inRescue() view returns (bool)",
   "function lastClaim(address up) view returns (uint256)",
+  "function startTime() view returns (uint256)",
+  "function lateCredit(address up) view returns (uint256)",
+  "function flexClock(uint256 t) view returns (uint256)",
+  "function MAX_SPAN() view returns (uint256)",
   "event LevelClaimed(address indexed upline, uint256 from, uint256 to, uint256 gross)",
 ]);
 

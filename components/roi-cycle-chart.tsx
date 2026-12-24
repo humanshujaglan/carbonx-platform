@@ -7,6 +7,7 @@ import {
   SLOT_DAYS,
   cycleMaxBps,
   cyclePosition,
+  flexScheduleParams,
 } from "@/lib/roi";
 import { LockType } from "@/lib/config";
 import { date } from "@/lib/format";
@@ -35,29 +36,30 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
     return () => clearInterval(id);
   }, []);
 
-  // FLEX_SLOT_BPS is the live on-chain schedule (owner-editable), refreshed on every data load
-  const tier = Math.min(Math.max(Math.trunc(lhrTier) || 0, 0), FLEX_SLOT_BPS.length - 1);
-  const rates = FLEX_SLOT_BPS[tier];
-  // Tallest daily rate across every LHR tier, so bar height shifts when the tier changes.
-  const maxBps = Math.max(1, ...FLEX_SLOT_BPS.flat());
-  const cyclePct = cycleMaxBps(tier) / 100;
-  const cycleStartTime = user?.roiCycleStartTime || user?.registrationTime || 0;
-  const elapsed = cycleStartTime ? Math.max(0, now - cycleStartTime) : 0;
-  const { day: earnedDays, slot: currentSlot } = cyclePosition(elapsed % CYCLE_SECONDS);
-  const filledDays = cycleStartTime ? earnedDays : 0;
-  // Cycles repeat every 30 days from cycleStartTime; the current one ends at the next boundary
-  const cycleEnd = cycleStartTime ? cycleStartTime + (Math.floor(elapsed / CYCLE_SECONDS) + 1) * CYCLE_SECONDS : 0;
-
-  const dailyPct = rates[currentSlot] / 100;
-
   // The flexible schedule applies to flexible and reinvest packages (the flexible half of a 50/50 hybrid counts)
-  const hasFlexible = !!user?.positions.some(
+  const flexPositions = (user?.positions ?? []).filter(
     (p) =>
       p.active &&
       !p.isCapped &&
       (p.lockType === LockType.FLEXIBLE || p.lockType === LockType.REINVEST || p.lockType === LockType.LOCKED_50)
   );
-  if (!hasFlexible) return null;
+  if (flexPositions.length === 0) return null;
+
+  const latestCreated = flexPositions.reduce((m, p) => Math.max(m, p.createdAt), 0);
+  const cycleStartTime = Math.max(user?.roiCycleStartTime || 0, latestCreated || user?.registrationTime || 0);
+  const rawElapsed = cycleStartTime ? Math.max(0, now - cycleStartTime) : 0;
+  const { tier, elapsed, speed, isRescue } = flexScheduleParams(lhrTier, rawElapsed);
+  const rates = FLEX_SLOT_BPS[tier];
+  // Tallest daily rate across every LHR tier, so bar height shifts when the tier changes.
+  const maxBps = Math.max(1, ...FLEX_SLOT_BPS.flat());
+  const cyclePct = (cycleMaxBps(tier) * speed) / 100;
+  const { day: earnedDays, slot: currentSlot } = cyclePosition(elapsed % CYCLE_SECONDS);
+  const filledDays = cycleStartTime ? earnedDays : 0;
+  // Cycles repeat every 30 flex-days from cycleStartTime; in Rescue, 30 flex-days take 60 wall-days
+  const wallCycleSec = Math.round(CYCLE_SECONDS / speed);
+  const cycleEnd = cycleStartTime ? cycleStartTime + (Math.floor(rawElapsed / wallCycleSec) + 1) * wallCycleSec : 0;
+
+  const dailyPct = (rates[currentSlot] * speed) / 100;
 
   return (
     <section className="card p-5 sm:p-6 flex flex-col gap-4 border border-white/[0.08]" aria-label="ROI this month">
@@ -66,7 +68,7 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
         <span className="text-xs font-medium text-white">{dailyPct.toFixed(2)}%/day</span>
       </div>
       <p className="-mt-2 text-xs text-muted">
-        <span className="text-white">{cyclePct.toFixed(2)}%</span> per 30-day cycle
+        <span className="text-white">{cyclePct.toFixed(2)}%</span> per 30-{isRescue ? "day (0.5x Rescue)" : "day"} cycle
         {cycleEnd > 0 && (
           <>
             {" "}· ends on <span className="text-white">{date(cycleEnd)}</span>
@@ -109,7 +111,7 @@ export function RoiCycleChart({ lhrTier, user }: { lhrTier: number; user?: Platf
                   className="text-center text-xs font-medium"
                   style={{ color: filledDays > firstDay ? from : "#ffffff" }}
                 >
-                  {((bps * SLOT_DAYS) / 100).toFixed(2)}%
+                  {((bps * speed * SLOT_DAYS) / 100).toFixed(2)}%
                 </div>
               </div>
             );

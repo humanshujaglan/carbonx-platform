@@ -5,7 +5,16 @@ import { platformAbi } from "@/lib/abi";
 import { LOCK_DETAILS, LockType } from "@/lib/config";
 import { dateTime, usd } from "@/lib/format";
 import type { EnhancedPosition, PlatformAddresses, PlatformUser } from "@/lib/platform";
-import { hybridHalves, packageLiveRoi } from "@/lib/roi";
+import { hybridHalves, packageLiveRoi, type HybridHalves, type PackageLiveRoi } from "@/lib/roi";
+import {
+  canvasToPngBlob,
+  cardFont,
+  createCarbonXCardCanvas,
+  drawCardFooter,
+  drawDetailsCard,
+  sharePngBlob,
+  shortenHex,
+} from "@/lib/share-image";
 import { BottomSheet, SheetBlock } from "./info-sheet";
 import { Notice, Row, Spinner, useTx } from "./ui";
 import { useWallet } from "./wallet";
@@ -61,6 +70,8 @@ export function PackagesList({
   // Re-value packages every second so earned ROI ticks live
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const [shareError, setShareError] = useState<string>();
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now() / 1000), 1000);
     return () => clearInterval(timer);
@@ -105,6 +116,102 @@ export function PackagesList({
         }),
       () => <span>Package converted to 50/50!</span>
     );
+  }
+
+  async function handleSharePackage(
+    pos: EnhancedPosition,
+    pkgNumber: number,
+    planName: string,
+    live: PackageLiveRoi,
+    halves: HybridHalves | null
+  ) {
+    setSharing(true);
+    setShareError(undefined);
+    try {
+      const { canvas, ctx, W, H } = createCarbonXCardCanvas(800, 1100);
+
+      // Package header + principal
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#b9c2bc";
+      ctx.font = cardFont(24);
+      ctx.fillText(`Package #${pkgNumber} · ${planName}`, W / 2, 165);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = cardFont(72, 700);
+      ctx.fillText(usd(pos.initialPrincipal), W / 2, 248);
+      ctx.fillStyle = "#8f9a93";
+      ctx.font = cardFont(22);
+      ctx.fillText("USDT Principal", W / 2, 285);
+
+      // Cap progress bar
+      const pct = live.capUsd ? Math.min(1, live.accruedUsd / live.capUsd) : 0;
+      const barX = 110;
+      const barW = W - 220;
+      const barY = 318;
+      const barH = 38;
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, barW, barH, 14);
+      ctx.fill();
+      const fillW = Math.max(pct * barW, pct > 0 ? 18 : 0);
+      if (fillW > 0) {
+        const barGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        if (pos.isCapped) {
+          barGrad.addColorStop(0, "#b42347");
+          barGrad.addColorStop(1, "#ff7a93");
+        } else if (pos.lockType === LockType.LOCKED_100) {
+          barGrad.addColorStop(0, "#e8890c");
+          barGrad.addColorStop(1, "#ffd166");
+        } else {
+          barGrad.addColorStop(0, "#17a83a");
+          barGrad.addColorStop(1, "#3bf857");
+        }
+        ctx.fillStyle = barGrad;
+        ctx.beginPath();
+        ctx.roundRect(barX, barY, fillW, barH, 14);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.font = cardFont(18, 600);
+      ctx.fillText(
+        live.capUsd === null
+          ? `${money(live.accruedUsd)} earned · No cap`
+          : `${money(live.accruedUsd)} / ${money(live.capUsd)} (${Math.round(pct * 100)}%)`,
+        W / 2,
+        barY + 25
+      );
+
+      // Details card
+      const x = 60;
+      const w = W - 120;
+      const statusText = pos.isCapped ? "Capped out" : pos.active ? "Active" : "Closed";
+      const statusColor = pos.isCapped ? "#ffd166" : pos.active ? "#1fe03a" : "#8f9a93";
+      const rows = [
+        { label: "Plan", value: planName },
+        ...(pos.lockType === LockType.LOCKED_50 && halves
+          ? [
+              { label: "Flexible half earned", value: money(halves.flexAccruedUsd, 4), color: "#6df585" },
+              { label: "Lock-in half earned", value: money(halves.lockAccruedUsd, 4), color: "#ffd166" },
+            ]
+          : [{ label: "Earned so far", value: money(live.accruedUsd, 4), color: "#6df585" }]),
+        { label: "Earning today", value: `${money(live.dailyUsd)} / day` },
+        { label: "Max payout", value: live.capUsd === null ? "No cap" : money(live.capUsd) },
+        { label: "Started", value: pos.createdAt > 0 ? dateTime(pos.createdAt) : "Recently" },
+        { label: "Network", value: "BNB Smart Chain" },
+        ...(account ? [{ label: "Wallet", value: shortenHex(account, 8, 6) }] : []),
+        { label: "Status", value: statusText, color: statusColor },
+      ];
+      drawDetailsCard(ctx, x, 386, w, 584, rows, 54);
+
+      drawCardFooter(ctx, W, H, live.schedule);
+      const blob = await canvasToPngBlob(canvas);
+      await sharePngBlob(blob, `carbonx-package-${pkgNumber}.png`, `CarbonX Package #${pkgNumber}`);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setShareError("Could not create the image. Try again.");
+      }
+    } finally {
+      setSharing(false);
+    }
   }
 
   return (
@@ -203,8 +310,11 @@ export function PackagesList({
         open={!!open}
         onClose={() => {
           setOpenId(null);
+          setShareError(undefined);
           tx.clear();
-        }} title={open ? `Package #${positions.indexOf(open) + 1}` : ""}>
+        }}
+        title={open ? `Package #${positions.indexOf(open) + 1}` : ""}
+      >
         {open && openLive && openLock && (
           <>
             <SheetBlock>
@@ -225,6 +335,15 @@ export function PackagesList({
               </dl>
             </SheetBlock>
             <p>{openLive.schedule}</p>
+            {shareError && <div className="text-xs text-danger">{shareError}</div>}
+            <button
+              type="button"
+              onClick={() => handleSharePackage(open, positions.indexOf(open) + 1, openLock.name, openLive, openHalves)}
+              disabled={sharing}
+              className="btn btn-primary flex w-full items-center justify-center gap-2 py-3 text-sm font-semibold"
+            >
+              {sharing ? <Spinner /> : "Share package as image"}
+            </button>
           </>
         )}
       </BottomSheet>
